@@ -49,21 +49,47 @@ main { max-width: 880px; margin: 0 auto; padding: 36px 20px 96px; }
 .toc a { display: block; padding: 3px 8px; color: var(--ink); text-decoration: none; border-radius: 6px; }
 .toc a:hover { background: var(--soft); }
 .toc a.current { background: var(--soft); color: var(--accent); font-weight: 600; }
+.toc > ul > li > a { display: flex; align-items: center; gap: 6px; }
+.toc-short { display: none; }
+/* How many things a part holds that need a look. */
+.toc-count { flex: none; min-width: 18px; padding: 0 6px; border-radius: 9px; font-size: 12px; font-weight: 600; line-height: 18px; text-align: center;
+  color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
+.toc-more { display: none; }
 .toc ul ul a { display: flex; gap: 6px; padding-left: 10px; color: var(--muted); line-height: 1.35; }
 .toc ul ul a.current { color: var(--accent); }
 .mark { flex: none; width: 14px; text-align: center; font-weight: 700; }
 /* On a narrow screen the contents are one row of tabs that stays at the top and scrolls sideways. */
 @media (max-width: 1239px) {
-  .toc { position: sticky; top: 0; z-index: 5; max-width: none; padding: 0; background: var(--page); border-bottom: 1px solid var(--line); }
+  .toc { position: sticky; top: 0; z-index: 5; max-width: none; padding: 0; background: var(--page); border-bottom: 1px solid var(--line);
+    --fade-left: 14px; --fade-right: 28px; }
+  /* With the script running, an end of the row fades only while there is more that way. */
+  .js .toc:not(.more-left) { --fade-left: 0px; }
+  .js .toc:not(.more-right) { --fade-right: 0px; }
   .toc-title { display: none; }
   .toc > ul { flex-wrap: nowrap; gap: 0; max-width: 880px; margin: 0 auto; padding: 0 28px 0 10px; overflow-x: auto; overscroll-behavior-x: contain;
-    scrollbar-width: none; -webkit-mask-image: linear-gradient(to right, transparent 0, #000 14px, #000 calc(100% - 28px), transparent 100%);
-    mask-image: linear-gradient(to right, transparent 0, #000 14px, #000 calc(100% - 28px), transparent 100%); }
+    scrollbar-width: none; -webkit-mask-image: linear-gradient(to right, transparent 0, #000 var(--fade-left), #000 calc(100% - var(--fade-right)), transparent 100%);
+    mask-image: linear-gradient(to right, transparent 0, #000 var(--fade-left), #000 calc(100% - var(--fade-right)), transparent 100%); }
   .toc > ul::-webkit-scrollbar { display: none; }
   .toc > ul > li { flex: none; }
-  .toc > ul > li > a { padding: 11px 10px 9px; color: var(--muted); font-weight: 500; white-space: nowrap; border-bottom: 2px solid transparent; border-radius: 0; }
+  .toc > ul > li > a { padding: 12px 10px 10px; color: var(--muted); font-weight: 500; white-space: nowrap; border-bottom: 2px solid transparent; border-radius: 0; }
   .toc > ul > li > a:hover { background: none; color: var(--ink); }
   .toc > ul > li > a.current { background: none; color: var(--ink); font-weight: 500; border-bottom-color: var(--accent); }
+  /* An arrow at an end of the row with more past it, for a mouse: the row shows no scrollbar. */
+  @media (hover: hover) and (pointer: fine) {
+    .toc.more-left .toc-more.back, .toc.more-right .toc-more.on { display: block; }
+    .js .toc.more-left { --fade-left: 64px; }
+    .js .toc.more-right { --fade-right: 64px; }
+  }
+  .toc-more { position: absolute; top: 0; bottom: 0; width: 40px; min-width: 0; padding: 0; color: var(--muted); border: 0; border-radius: 0; }
+  .toc-more:hover { color: var(--ink); }
+  .toc-more.back { left: max(0px, calc(50% - 440px)); background: linear-gradient(to right, var(--page) 75%, transparent); }
+  .toc-more.on { right: max(0px, calc(50% - 440px)); background: linear-gradient(to left, var(--page) 75%, transparent); }
+  .toc-more svg { display: block; width: 16px; height: 16px; margin: 0 auto; }
+}
+/* On a phone the tabs take their short names, so more of them fit. */
+@media (max-width: 719px) {
+  .toc-long { display: none; }
+  .toc-short { display: inline; }
 }
 @media (min-width: 1240px) {
   body { display: grid; grid-template-columns: 260px minmax(0, 880px); justify-content: center; column-gap: 28px; }
@@ -98,6 +124,8 @@ button { font: inherit; font-size: 13px; line-height: 1.2; padding: 6px 10px; co
 button:hover { border-color: var(--muted); }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .table-wrap { overflow-x: auto; }
+/* A wide table keeps columns that can be read on a phone, and scrolls sideways instead. */
+@media (max-width: 719px) { .table-wrap table:has(th:nth-child(4)) { min-width: 640px; } }
 table { width: 100%; border-collapse: collapse; font-size: 15px; }
 th, td { padding: 8px 10px; text-align: left; vertical-align: top; border: 1px solid var(--line); }
 th { background: var(--soft); font-weight: 600; white-space: nowrap; }
@@ -118,9 +146,11 @@ table.facts th { width: 150px; }
 .scenario-brief { color: var(--muted); font-size: 14px; }
 .scenario-body { padding: 0 16px 6px; }
 .scenario-body .tools { float: right; margin: 0 0 8px 12px; }
+/* On a phone the buttons take a line of their own, so the first step is not squeezed beside them. */
+@media (max-width: 719px) { .scenario-body .tools { float: none; margin: 0 0 10px; } }
 .scenario figure img { max-height: 460px; }
 section, article { scroll-margin-top: 12px; }
-@media (max-width: 1239px) { section, article, .scenario { scroll-margin-top: 58px; } }
+@media (max-width: 1239px) { section, article, .scenario { scroll-margin-top: 60px; } }
 details.fold > summary { display: flex; align-items: center; gap: 6px; cursor: pointer; margin-bottom: 10px; color: var(--accent); list-style: none; }
 details.fold > summary::-webkit-details-marker { display: none; }
 .scenario-meta { margin: 4px 0 12px; color: var(--muted); font-size: 14px; }
@@ -284,6 +314,26 @@ const VIEW_SCRIPT = `
     // At either end the wheel goes back to scrolling the page.
     if (tabs.scrollLeft !== before) event.preventDefault();
   }, { passive: false });
+  // Which ends of the row have more past them: those ends fade, and get an arrow for a mouse.
+  function ends() {
+    var room = tabs.scrollWidth - tabs.clientWidth;
+    toc.classList.toggle('more-left', room > 1 && tabs.scrollLeft > 1);
+    toc.classList.toggle('more-right', room > 1 && tabs.scrollLeft < room - 1);
+  }
+  [['back', -1, 'M10 3.5 5.5 8 10 12.5'], ['on', 1, 'M6 3.5 10.5 8 6 12.5']].forEach(function (end) {
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'toc-more ' + end[0];
+    // The Tab key already reaches every tab, so the arrows stay out of its way.
+    button.tabIndex = -1;
+    button.setAttribute('aria-hidden', 'true');
+    button.innerHTML = '<svg viewBox="0 0 16 16"><path d="' + end[2] + '" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    button.addEventListener('click', function () { tabs.scrollBy({ left: end[1] * tabs.clientWidth * 0.7, behavior: 'smooth' }); });
+    toc.appendChild(button);
+  });
+  tabs.addEventListener('scroll', ends, { passive: true });
+  window.addEventListener('resize', ends);
+  ends();
   mark();
 
   // ----- Folded scenarios -----
@@ -928,6 +978,8 @@ export function renderPage(model, { flowImage, flowSvg = null, files = [], icon 
     toc.push({
       id: key,
       label: `Scenarios: ${flow.name}`,
+      // One flow needs no name on a small screen. With several, the name tells them apart.
+      short: model.flows.length > 1 ? flow.name : 'Scenarios',
       items: flow.scenarios.map((scenario, index) => ({
         id: `${key}-scenario-${index}`,
         label: `${scenario.number}. ${manyViewports ? `${scenario.title} (${scenario.viewport.name})` : scenario.title}`,
@@ -1039,14 +1091,14 @@ export function renderPage(model, { flowImage, flowSvg = null, files = [], icon 
 
   // The contents, beside the page on a wide screen and above it on a narrow one.
   const entries = [
-    problems.length || note ? { id: 'summary', label: `To be aware of${problems.length ? ` (${problems.length})` : ''}` } : null,
+    problems.length || note ? { id: 'summary', label: 'To be aware of', short: 'Notices', count: problems.length } : null,
     { id: 'requirements', label: 'Requirements' },
     flowImage ? { id: 'flow', label: 'User flow' } : null,
     ...toc,
-    { id: 'checklist', label: 'Acceptance checklist' },
+    { id: 'checklist', label: 'Acceptance checklist', short: 'Checklist' },
     { id: 'states', label: 'States' },
-    model.assumed?.length ? { id: 'assumed', label: 'Assumed standard behaviour' } : null,
-    { id: 'questions', label: `Open questions${model.openQuestions.length ? ` (${model.openQuestions.length})` : ''}` },
+    model.assumed?.length ? { id: 'assumed', label: 'Assumed standard behaviour', short: 'Assumed' } : null,
+    { id: 'questions', label: 'Open questions', short: 'Questions', count: model.openQuestions.length },
     files.length ? { id: 'files', label: 'Files' } : null,
   ].filter(Boolean);
   const nav =
@@ -1060,7 +1112,12 @@ export function renderPage(model, { flowImage, flowSvg = null, files = [], icon 
               `<span>${escapeHtml(item.label)}${item.passed ? '' : ' (fails)'}</span></a></li>`,
           )
           .join('');
-        return `<li><a href="#${entry.id}">${escapeHtml(entry.label)}</a>${items ? `<ul>${items}</ul>` : ''}</li>`;
+        // A long name has a short one for the row of tabs on a phone. Only one of the two is shown.
+        const name = entry.short
+          ? `<span class="toc-long">${escapeHtml(entry.label)}</span><span class="toc-short">${escapeHtml(entry.short)}</span>`
+          : `<span>${escapeHtml(entry.label)}</span>`;
+        const count = entry.count ? `<span class="toc-count">${entry.count}</span>` : '';
+        return `<li><a href="#${entry.id}">${name}${count}</a>${items ? `<ul>${items}</ul>` : ''}</li>`;
       })
       .join('') +
     '</ul></nav>\n';

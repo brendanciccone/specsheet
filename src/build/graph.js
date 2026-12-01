@@ -576,7 +576,7 @@ function edgesSvg(layout, marker) {
   // The main path is drawn last, so where lines meet it is the one on top.
   const mainPaths = [];
   const labels = [];
-  // Where a line leaves the side of a state, marked with a dot so it reads as joined on.
+  // Where a line leaves a state or a decision, marked with a ring like a socket, so it reads as plugged in.
   const ports = new Set();
   const draw = (points, main, arrow = true) => {
     (main ? mainPaths : paths).push(`<path d="${route(points)}" class="edge${main ? ' edge-main' : ''}"${arrow ? ` marker-end="url(#${marker})"` : ''}/>`);
@@ -638,6 +638,7 @@ function edgesSvg(layout, marker) {
     const y1 = middle(pair.from) + (list.indexOf(pair) - (list.length - 1) / 2) * spread;
     const x1 = from.x + boxWidth;
     const way = onward(pair, from.lane, y1);
+    ports.add(`${x1},${y1}`);
     draw([[x1, y1], ...way], pair.main);
     // The label sits in the middle of the first straight stretch, but never far from its state.
     labels.push(labelSvg(pair.labels, y1, { from: x1, to: Math.min(way[0][0], x1 + GUTTER.label + 40) }));
@@ -650,6 +651,8 @@ function edgesSvg(layout, marker) {
     // Half the height of the badge the question sits in.
     const drop = (decision.lines.length * 18 + 16) / 2;
     draw([...out(decision.from, y), [x - r, y]], decision.main, false);
+    // Every answer leaves the badge at the same point of its lower edge.
+    if (decision.branches.length) ports.add(`${x},${y + drop}`);
     for (const branch of decision.branches) {
       const { pair } = branch;
       if (branch.kind === 'state') {
@@ -683,9 +686,10 @@ function edgesSvg(layout, marker) {
     );
   }
 
-  // Every line is drawn before any label, so a label is never hidden behind a line.
-  const dots = [...ports].map((at) => `<circle cx="${at.split(',')[0]}" cy="${at.split(',')[1]}" r="3.5" class="port"/>`).join('');
-  return { lines: paths.join('') + mainPaths.join(''), marks: dots + labels.join('') };
+  // Every line is drawn before any label, so a label is never hidden behind a line. The
+  // rings go on last, over the edge of the box or badge they sit on.
+  const rings = [...ports].map((at) => `<circle cx="${at.split(',')[0]}" cy="${at.split(',')[1]}" r="4.5" class="port"/>`).join('');
+  return { lines: paths.join('') + mainPaths.join(''), marks: labels.join('') + rings };
 }
 
 function nodeSvg(node, position, isStart, chips, prefix, size) {
@@ -797,8 +801,8 @@ export function renderFlowSvg(model, viewportName = model.meta.viewports[0]?.nam
     .node-state { font: 600 16px system-ui, -apple-system, 'Segoe UI', sans-serif; fill: #1a1a1a; }
     .start-pill { fill: #e9e9e9; }
     .start-text { font: 600 12px system-ui, -apple-system, 'Segoe UI', sans-serif; fill: #333333; }
-    .edge { fill: none; stroke: #9a9a9a; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
-    .port { fill: #9a9a9a; stroke: #ffffff; stroke-width: 2; }
+    .edge { fill: none; stroke: #9a9a9a; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .port { fill: #ffffff; stroke: #9a9a9a; stroke-width: 2; }
     .edge-label-box { fill: #e6f0ff; stroke: #8fb5f2; }
     .edge-label { font: 500 13.5px system-ui, -apple-system, 'Segoe UI', sans-serif; fill: #0f3a78; }
     .edge-label-box-auto { fill: #ffffff; stroke: #d9d9d9; }
@@ -855,7 +859,7 @@ export function renderFlowSvg(model, viewportName = model.meta.viewports[0]?.nam
     `<style>${style.replace(/^(\s*)\./gm, '$1.specsheet-flow .')}</style>` +
     `<defs><linearGradient id="specsheet-fade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fff"/></linearGradient>` +
     `<filter id="specsheet-lift" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="1.5" stdDeviation="2.5" flood-color="#000" flood-opacity="0.08"/></filter>` +
-        `<marker id="arrowhead" viewBox="0 0 16 14" refX="15" refY="7" markerWidth="16" markerHeight="14" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M1 1 L15 7 L1 13 z" fill="#9a9a9a" stroke="#9a9a9a" stroke-width="1.5" stroke-linejoin="round"/></marker></defs>` +
+        `<marker id="arrowhead" viewBox="0 0 12 10" refX="11" refY="5" markerWidth="12" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M1.5 1.5 L11 5 L1.5 8.5 z" fill="#9a9a9a" stroke="#9a9a9a" stroke-width="1.5" stroke-linejoin="round"/></marker></defs>` +
     `<rect class="bg" width="${width}" height="${height}"/>` +
     `<text x="${PAD}" y="${PAD + 10}" dominant-baseline="central" class="title">User flow: ${escapeHtml(model.meta.title)}</text>` +
     `<text x="${PAD}" y="${PAD + 34}" dominant-baseline="central" class="subtitle">${escapeHtml(subtitle)}</text>` +

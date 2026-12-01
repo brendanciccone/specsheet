@@ -586,7 +586,7 @@ test('an open question says who to ask and what is built if nobody answers', asy
   const page = renderPage(built, { flowImage: null });
   assert.match(page, /<li>Is a receipt emailed\?<span class="question-detail">Ask: Product<\/span><span class="question-detail">If unanswered: No receipt is sent\.<\/span><\/li>/);
   assert.match(page, /<li>Is a receipt needed\?<\/li>/);
-  assert.match(page, /Open questions \(2\)/);
+  assert.match(page, /<span class="toc-long">Open questions<\/span><span class="toc-short">Questions<\/span><span class="toc-count">2<\/span>/);
 
   // Text that means something in Markdown is printed as written, on one line.
   const odd = buildModel({

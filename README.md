@@ -62,8 +62,9 @@ downloads a browser, after asking you. Then it confirms the setup, lists the req
 for your approval, writes and runs the scenarios, and goes through what it found with you.
 
 You get `handoff/HELP-12/out/handoff.html`: one file with the screenshots and video
-inside, and a copy button on every section. Claude can also post it to Jira as a
-comment, always after showing you a preview.
+inside, and a copy button on every section. It reads on a phone too: the contents
+become a row of tabs along the top, and wide tables scroll sideways. Claude can also
+post it to Jira as a comment, always after showing you a preview.
 
 ## Update
 
