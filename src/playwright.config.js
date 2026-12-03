@@ -4,7 +4,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from '@playwright/test';
-import { launchOptions, loadConfig } from './config.js';
+import { launchOptions, loadConfig, webServers } from './config.js';
 
 const dir = process.env.SPECSHEET_DIR;
 if (!dir) {
@@ -12,6 +12,7 @@ if (!dir) {
 }
 
 const config = loadConfig(dir);
+const servers = webServers(config);
 const out = path.join(dir, 'out');
 const pace = Number(process.env.SPECSHEET_PACE ?? config.pace);
 // With no videos wanted, nothing is recorded. Recording needs Playwright's own ffmpeg,
@@ -66,15 +67,17 @@ export default defineConfig({
       video: video(viewport),
     },
   })),
-  webServer: config.webServer
-    ? {
-        command: config.webServer.command,
-        url: config.webServer.url ?? config.baseURL,
-        cwd: path.resolve(dir, config.webServer.cwd ?? '.'),
+  // One server or several: a prototype can need a mock backend beside it. Each is left
+  // alone if it is already running.
+  webServer: servers.length
+    ? servers.map((server) => ({
+        command: server.command,
+        url: server.url ?? config.baseURL,
+        cwd: path.resolve(dir, server.cwd ?? '.'),
         reuseExistingServer: true,
-        timeout: 60000,
+        timeout: server.timeout ?? 60000,
         stdout: 'ignore',
         stderr: 'pipe',
-      }
+      }))
     : undefined,
 });

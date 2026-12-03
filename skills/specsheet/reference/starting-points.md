@@ -29,6 +29,29 @@ When you build or change a prototype in a project that holds real product code:
 A design made in Claude Code is different. The prototype is the user's own work, on the
 branch they are on, and you change it only to fix what the user agrees is wrong.
 
+## A prototype that runs somewhere else
+
+A prototype does not have to be started by Specsheet, or live in this project. It can be
+in another repository or worktree, be started by another tool (a canvas tool such as
+Onlook starts its own dev server), and need other servers beside it, such as a mock
+backend.
+
+- Ask for every server the prototype needs, where each one runs and who starts it.
+- A server the user or another tool starts: leave it out of `webServer`. With nothing
+  for a run to start, `webServer` is `null`, and that is normal. Put the prototype's
+  address in `baseURL` and every other address in `servers`.
+- A server you may start: give its command in `webServer`, which takes a list when
+  there are several. `cwd` can point outside the project.
+- Before a run, `specsheet doctor handoff/<TICKET-KEY>` says which of these addresses
+  answer. A run checks them too, and stops with the silent ones named, so nothing has to
+  be worked out from failed steps. Ask the user to start what is missing; do not start
+  another tool's server yourself.
+- A design tool that is not one of the four below is named as it is:
+  `"design": { "source": "Onlook", "label": "Onlook prototype" }`. The handoff prints
+  the label.
+- Hide a dev-only overlay the tool or the framework adds, such as a devtools button,
+  with `"hide": ["<selector>"]`. Never hide something the product's users would see.
+
 ## Claude Code
 
 The design is already a prototype.

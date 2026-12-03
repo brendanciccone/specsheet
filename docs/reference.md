@@ -86,13 +86,23 @@ as one page, with the screenshots inside it and up to 15 MB of video, so it can 
 be sent on its own. Past 15 MB, the remaining videos play from `videos/`, so send that
 folder with the page. Beside it are the same parts as separate files: the user flow, the screenshots, the
 videos, a Gherkin feature file per flow, the checklist and the text for a Jira comment.
-`manifest.json` lists every file to attach, with its size. Each file is described under
+`manifest.json` lists every file that goes to the ticket, with its size.
+
+What appears is yours to choose in `specsheet.config.json`. `omit` leaves sections out of
+the page and the comment, and `comment` sets what the ticket gets: the sections it leaves
+out (open questions, the "To be aware of" list and the ticket's own key, unless you say otherwise), whether
+the pictures are marked in place in the text or listed as files, and which files go with
+it. `hide` takes CSS selectors for dev-only overlays that should be in no screenshot or
+video. Each file is described under
 [out/](../skills/specsheet/reference/files.md#out) in the skill's file reference.
 
 Joining scenarios into one video needs `ffmpeg`. Without it, the program writes one WebM
-video per scenario and says how to install it. `ffmpeg` also cuts the moment each
-screenshot is taken out of the video, where the picture can jump. After installing it, `specsheet build`
-remakes the videos without running anything again.
+video per scenario and says how to install it. `ffmpeg` also cuts two things out of the
+video: the moment each screenshot is taken, where the picture can jump, and a wait of two
+seconds or more for a page to open. After installing it, `specsheet build` remakes the
+videos without running anything again. A full run then looks through each video and
+reports any stretch of three seconds with nothing on screen, or six where nothing
+changes, with the time and the step.
 
 ## Behind a firewall
 
@@ -113,8 +123,9 @@ one.
 ## Posting to Jira
 
 The program never talks to Jira. Claude posts through the Jira connection you already
-have: it shows a preview of the comment and the files, waits for your yes every time, and
-posts a comment instead of editing the ticket. With no Jira connection, paste
+have: it shows the comment word for word and the files, waits for your yes every time, and
+posts a comment instead of editing the ticket. Where the connection cannot upload files,
+it posts the text, with a line marking where each picture goes, and you drag the files in. With no Jira connection, paste
 `comment.md` and attach the files yourself.
 
 ## Known limits

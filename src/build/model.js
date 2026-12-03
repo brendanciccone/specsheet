@@ -1,6 +1,6 @@
 // Turns the raw results of a run into the model every output is rendered from.
 
-import { openQuestion, resolveKeywords, viewportLabel } from '../util.js';
+import { clock, openQuestion, resolveKeywords, viewportLabel } from '../util.js';
 
 const stateKey = (screen, state) => `${screen}/${state ?? ''}`;
 
@@ -60,6 +60,8 @@ function buildScenario(raw, staticScenario) {
         screen: shown.screen,
         state: shown.state,
         failed: shown.status === 'failed',
+        // A step can keep its screenshot on the page and out of what goes to the ticket.
+        attach: shown.attach !== false,
         verified: groupPassed && group.some((item) => item.checks > 0),
       };
     }
@@ -164,6 +166,10 @@ export function buildModel({ results, config, requirements, openQuestions = [], 
       screen.states.push({ name: entry.state, declared: false, status: 'failing', reason: null, shots: [] });
     }
     flow.screens = [...screens.values()];
+    // A state's screenshot goes to the ticket unless every step that shows it says not to.
+    for (const screen of flow.screens) {
+      for (const state of screen.states) state.attach = !state.shots.length || state.shots.some((shot) => shot.attach !== false);
+    }
   }
 
   const allScenarios = flows.flatMap((flow) => flow.scenarios);
@@ -178,12 +184,13 @@ export function buildModel({ results, config, requirements, openQuestions = [], 
     const proof = [];
     for (const scenario of covering) {
       if (proof.some((entry) => entry.flow === scenario.flow && entry.title === scenario.title)) continue;
-      proof.push({ flow: scenario.flow, title: scenario.title, label: `${scenario.number}. ${scenario.title}` });
+      proof.push({ flow: scenario.flow, title: scenario.title, label: `Scenario ${scenario.number}: ${scenario.title}` });
     }
     return { ...item, status, scenarios: proof.map((entry) => entry.label), proof };
   });
 
-  const findings = { failedSteps: [], unverified: [], missingStates: [], uncovered: [], unknownIds: [], noSteps: [] };
+  // `video` is filled in by the build, once the videos exist to be looked at.
+  const findings = { failedSteps: [], unverified: [], missingStates: [], uncovered: [], unknownIds: [], noSteps: [], video: [] };
   for (const flow of flows) {
     for (const scenario of flow.scenarios) {
       if (scenario.steps.length === 0) {
@@ -242,6 +249,7 @@ export function buildModel({ results, config, requirements, openQuestions = [], 
       design: config.design,
       data: config.data,
       format: config.format,
+      omit: config.omit ?? [],
       viewports: config.viewports,
       viewportLabels: config.viewports.map(viewportLabel),
       ranAt: results.finishedAt,
@@ -255,6 +263,14 @@ export function buildModel({ results, config, requirements, openQuestions = [], 
     counts,
     passed: counts.scenarios > 0 && counts.scenariosPassed === counts.scenarios,
   };
+}
+
+/** One video finding as a line: what was seen, for how long, when, and in which step. */
+export function videoFindingText(item) {
+  const what = item.kind === 'blank' ? 'with nothing on screen' : 'where nothing changes';
+  const where = [`scenario ${item.number}`, item.step ? `${item.before ? 'before' : 'during'} "${item.step}"` : null].filter(Boolean).join(', ');
+  const file = item.file ? ` of ${item.file}` : '';
+  return `Video: ${Math.round(item.seconds)} s ${what} at ${clock(item.at)}${file} (${where})`;
 }
 
 /** The findings as short plain text, for the terminal and for Claude to read. */
@@ -303,7 +319,12 @@ export function formatFindings(model) {
     lines.push('', 'Scenarios that name a requirement id that is not in requirements.json:');
     for (const item of findings.unknownIds) lines.push(`  - ${item.scenario}: ${item.id}`);
   }
+  if (findings.video?.length) {
+    lines.push('', 'Video (a stretch the viewer would sit through with nothing to see):');
+    for (const item of findings.video) lines.push(`  - ${videoFindingText(item)}`);
+  }
   const clean =
+    !findings.video?.length &&
     !findings.failedSteps.length &&
     !findings.unverified.length &&
     !findings.missingStates.length &&

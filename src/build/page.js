@@ -154,7 +154,10 @@ section, article { scroll-margin-top: 12px; }
 details.fold > summary { display: flex; align-items: center; gap: 6px; cursor: pointer; margin-bottom: 10px; color: var(--accent); list-style: none; }
 details.fold > summary::-webkit-details-marker { display: none; }
 .scenario-meta { margin: 4px 0 12px; color: var(--muted); font-size: 14px; }
-video.walkthrough { display: block; width: 100%; max-width: 720px; height: auto; margin: 0 0 16px; border: 1px solid var(--line, #dedede); border-radius: 8px; background: var(--soft); aspect-ratio: 16 / 10; object-fit: cover; object-position: top; }
+/* The player has the shape of the screen that was recorded, so none of the video is cut off.
+   The picture shown before it plays is a full-page screenshot, which is taller: its top is shown.
+   A tall screen, such as a phone, is kept to the height of the window. */
+video.walkthrough { display: block; width: min(100%, 720px, calc(80vh * var(--w, 16) / var(--h, 10))); height: auto; margin: 0 0 16px; border: 1px solid var(--line, #dedede); border-radius: 8px; background: var(--soft); aspect-ratio: var(--w, 16) / var(--h, 10); object-fit: cover; object-position: top; }
 video.walkthrough[hidden] { display: none; }
 .step { margin: 0 0 6px; }
 .scenario-number { color: var(--muted); font-weight: 600; margin-right: 2px; }
@@ -811,6 +814,12 @@ function stepHtml(step, inline = '') {
   return html;
 }
 
+/** The shape of a recording, for its player. Empty when the screen size is not known. */
+function shape(viewport) {
+  const { width, height } = viewport ?? {};
+  return Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0 ? ` style="--w:${width};--h:${height}"` : '';
+}
+
 /** The walkthrough videos of a flow: one player per screen size, with the file named beside it. */
 function flowVideosHtml(flow, flowKey) {
   return (flow.videos ?? [])
@@ -819,7 +828,7 @@ function flowVideosHtml(flow, flowKey) {
       return (
         `<p class="scenario-meta">Walkthrough video, every scenario in order (${escapeHtml(video.viewportLabel)}, ${clock(video.seconds)}): ` +
         `<a href="${escapeHtml(video.file)}">${escapeHtml(video.file)}</a></p>` +
-        `<video class="walkthrough no-copy" id="${flowKey}-video-${index}" controls preload="metadata" src="${escapeHtml(source)}" ` +
+        `<video class="walkthrough no-copy" id="${flowKey}-video-${index}"${shape(video.viewport)} controls preload="metadata" src="${escapeHtml(source)}" ` +
         `aria-label="${escapeHtml(`Walkthrough video of ${flow.name}`)}" onerror="this.hidden=true"></video>`
       );
     })
@@ -843,7 +852,7 @@ function scenarioHtml(scenario, key, manyViewports, flowKey, shown, open) {
   // and its player hides itself if the page has been moved away from that folder.
   const source = scenario.videoFile ? (scenario.videoPath && videoUri(scenario.videoPath)) || scenario.videoFile : null;
   const player = source
-    ? `<video class="walkthrough no-copy" controls preload="metadata" src="${escapeHtml(source)}" ` +
+    ? `<video class="walkthrough no-copy"${shape(scenario.viewport)} controls preload="metadata" src="${escapeHtml(source)}" ` +
       `aria-label="${escapeHtml(`Video of ${scenario.title}`)}" onerror="this.hidden=true"></video>`
     : '';
   const title = manyViewports ? `${scenario.title} (${scenario.viewport.name})` : scenario.title;
@@ -888,6 +897,9 @@ export function renderPage(model, { flowImage, flowSvg = null, files = [], icon 
   embeddedVideoBytes = 0;
   const { meta } = model;
   const manyViewports = meta.viewports.length > 1;
+  // The sections this handoff was set up to leave out. Each is gone from the page, the
+  // contents and the numbers at the top alike.
+  const left = new Set(meta.omit ?? []);
   const markdown = {};
   const parts = [];
   const toc = [];
@@ -903,8 +915,8 @@ export function renderPage(model, { flowImage, flowSvg = null, files = [], icon 
 
   // What needs attention comes first. The plain facts are one line under the title.
   const note = rebuiltNote(model);
-  const problems = problemLines(model);
-  markdown.summary = `## Summary\n\n${summaryMarkdown(model)}`;
+  const problems = left.has('findings') ? [] : problemLines(model);
+  markdown.summary = `## Summary\n\n${summaryMarkdown(model, { ticketLink: !left.has('ticketLink') })}`;
   if (problems.length) markdown.summary += `\n\n### To be aware of\n\n${problems.map((line) => `- ${line}`).join('\n')}`;
   if (problems.length || note) {
     parts.push(
@@ -919,13 +931,13 @@ export function renderPage(model, { flowImage, flowSvg = null, files = [], icon 
   const requirementRows = model.requirements
     .map(
       (item) =>
-        `<tr><td>${escapeHtml(item.id)}</td><td>${escapeHtml(item.text)}${item.note ? `<span class="req-note">Note: ${escapeHtml(item.note)}</span>` : ''}</td><td>${escapeHtml(requirementSource(item.source))}</td>` +
+        `<tr><td>${escapeHtml(item.id)}</td><td>${escapeHtml(item.text)}${item.note && !left.has('notes') ? `<span class="req-note">Note: ${escapeHtml(item.note)}</span>` : ''}</td><td>${escapeHtml(requirementSource(item.source))}</td>` +
         `<td class="${statusClass(item.status)}">${escapeHtml(requirementStatus(item.status))}</td>` +
         `<td>${item.proof.map((entry) => `<a href="#${scenarioIds.get(`${entry.flow}\n${entry.title}`)}">${escapeHtml(entry.label)}</a>`).join('; ') || 'None'}</td></tr>`,
     )
     .join('');
-  markdown.requirements = `## Requirements\n\n${requirementsMarkdown(model)}`;
-  parts.push(
+  markdown.requirements = `## Requirements\n\n${requirementsMarkdown(model, { notes: !left.has('notes') })}`;
+  if (!left.has('requirements')) parts.push(
     `<section id="requirements" data-block="requirements">${head('Requirements')}` +
       (model.requirements.length
         ? '<div class="table-wrap"><table><thead><tr><th>ID</th><th>Requirement</th><th>From</th><th>Status</th><th>Proved by</th></tr></thead>' +
@@ -935,7 +947,7 @@ export function renderPage(model, { flowImage, flowSvg = null, files = [], icon 
   );
 
   // User flow
-  if (flowImage) {
+  if (flowImage && !left.has('flow')) {
     markdown.flow = '## User flow\n\nSee the attached image: flow.png';
     parts.push(
       `<section id="flow" data-block="flow">${head('User flow', { images: true })}` +
@@ -960,7 +972,7 @@ export function renderPage(model, { flowImage, flowSvg = null, files = [], icon 
   // Scenarios, one section per flow. Each screenshot appears once on the page.
   // The screen size is under the title, so a caption names it only when there are two.
   const shown = { files: new Map(), count: 0, many: manyViewports };
-  model.flows.forEach((flow, flowIndex) => {
+  (left.has('scenarios') ? [] : model.flows).forEach((flow, flowIndex) => {
     const key = `flow-${flowIndex}`;
     markdown[key] = `## Scenarios: ${flow.name}\n\n${scenariosMarkdown(flow, model, 'gherkin')}`;
     const scenarios = flow.scenarios
@@ -1016,7 +1028,7 @@ export function renderPage(model, { flowImage, flowSvg = null, files = [], icon 
     meta.format !== 'checklist'
       ? `<details class="fold"><summary class="no-copy">Show as a checklist</summary>${checklist}</details>`
       : checklist;
-  parts.push(`<section id="checklist" data-block="checklist">${head('Acceptance checklist')}${checklistBody}</section>`);
+  if (!left.has('checklist')) parts.push(`<section id="checklist" data-block="checklist">${head('Acceptance checklist')}${checklistBody}</section>`);
 
   // States: one row per screen.
   const states = stateRows(model)
@@ -1028,7 +1040,7 @@ export function renderPage(model, { flowImage, flowSvg = null, files = [], icon 
     )
     .join('');
   markdown.states = `## States\n\n${statesMarkdown(model)}`;
-  parts.push(
+  if (!left.has('states')) parts.push(
     `<section id="states" data-block="states">${head('States')}` +
       (states
         ? `<div class="table-wrap"><table><thead><tr><th>Screen</th><th>Shown</th><th>Missing</th></tr></thead><tbody>${states}</tbody></table></div>`
@@ -1037,7 +1049,7 @@ export function renderPage(model, { flowImage, flowSvg = null, files = [], icon 
   );
 
   // Standard behaviour that was relied on, not tested
-  if (model.assumed?.length) {
+  if (model.assumed?.length && !left.has('assumed')) {
     markdown.assumed = `## Assumed standard behaviour\n\n${assumedMarkdown(model)}`;
     parts.push(
       `<section id="assumed" data-block="assumed">${head('Assumed standard behaviour')}` +
@@ -1048,7 +1060,7 @@ export function renderPage(model, { flowImage, flowSvg = null, files = [], icon 
 
   // Open questions
   markdown.questions = `## Open questions\n\n${questionsMarkdown(model)}`;
-  parts.push(
+  if (!left.has('questions')) parts.push(
     `<section id="questions" data-block="questions">${head('Open questions')}` +
       (model.openQuestions.length
         ? `<ol class="questions">${model.openQuestions
@@ -1064,7 +1076,8 @@ export function renderPage(model, { flowImage, flowSvg = null, files = [], icon 
   );
 
   // Files
-  if (files.length) {
+  const listFiles = files.length > 0 && !left.has('files');
+  if (listFiles) {
     markdown.files = `## Files\n\n${filesMarkdown(files)}`;
     parts.push(
       `<section id="files" data-block="files">${head('Files')}` +
@@ -1078,11 +1091,11 @@ export function renderPage(model, { flowImage, flowSvg = null, files = [], icon 
     );
   }
 
-  markdown.all = commentSections(model, files).join('\n\n');
+  markdown.all = commentSections(model, files, { omit: [...left] }).join('\n\n');
   const blob = JSON.stringify(markdown).replaceAll('<', '\\u003c');
   // The facts of the run, on one line.
   const line = summaryFacts(model)
-    .filter(([label]) => label !== 'Result')
+    .filter(([label]) => label !== 'Result' && (label !== 'Ticket' || !left.has('ticketLink')))
     .map(([label, value, link]) => {
       const text = label === 'Run on' ? `Run on ${value}` : value;
       return link ? `<a href="${escapeHtml(link)}">${escapeHtml(text)}</a>` : escapeHtml(text);
@@ -1099,8 +1112,8 @@ export function renderPage(model, { flowImage, flowSvg = null, files = [], icon 
     { id: 'states', label: 'States' },
     model.assumed?.length ? { id: 'assumed', label: 'Assumed standard behaviour', short: 'Assumed' } : null,
     { id: 'questions', label: 'Open questions', short: 'Questions', count: model.openQuestions.length },
-    files.length ? { id: 'files', label: 'Files' } : null,
-  ].filter(Boolean);
+    listFiles ? { id: 'files', label: 'Files' } : null,
+  ].filter((entry) => entry && !left.has(entry.id));
   const nav =
     '<nav class="toc no-copy" aria-label="Contents"><p class="toc-title">Contents</p><ul>' +
     entries
@@ -1124,14 +1137,14 @@ export function renderPage(model, { flowImage, flowSvg = null, files = [], icon 
 
   // The numbers a reader wants first, each a link to where it is explained.
   const { counts } = model;
-  const firstFlow = toc[0]?.id ?? 'requirements';
+  const firstFlow = toc[0]?.id ?? null;
   const failing = toc.flatMap((entry) => entry.items).find((item) => !item.passed);
   const tiles = [
     [`${counts.scenariosPassed} of ${counts.scenarios}`, counts.scenarios === 1 ? 'scenario passes' : 'scenarios pass', failing?.id ?? firstFlow, model.passed ? 'good' : 'bad'],
     [`${counts.requirementsCovered} of ${counts.requirements}`, 'requirements proven', 'requirements', counts.requirementsCovered === counts.requirements ? 'good' : 'warn'],
     [String(counts.statesMissing), counts.statesMissing === 1 ? 'state not shown' : 'states not shown', 'states', counts.statesMissing ? 'warn' : 'good'],
     [String(model.openQuestions.length), model.openQuestions.length === 1 ? 'open question' : 'open questions', 'questions', model.openQuestions.length ? 'warn' : 'good'],
-  ];
+  ].filter(([, , id]) => id && !left.has(id));
   const stats =
     '<ul class="stats no-copy">' +
     tiles.map(([value, label, id, tone]) => `<li class="is-${tone}"><a href="#${id}"><strong>${escapeHtml(value)}</strong><span>${escapeHtml(label)}</span></a></li>`).join('') +

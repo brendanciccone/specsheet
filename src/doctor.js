@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { BROWSERS, launchOptions } from './config.js';
+import { BROWSERS, launchOptions, webServers } from './config.js';
 
 const NAMES = { chromium: "Playwright's Chromium", chrome: 'Google Chrome', msedge: 'Microsoft Edge' };
 
@@ -155,4 +155,40 @@ export async function browserReport(browser = 'chromium', { videos = true, check
   else if (working && videos) lines.push(`Recording: v${RECORDING_MISSING.slice(1)}`);
   else if (working) lines.push('Recording: not available, and not needed: specsheet.config.json sets "videos": "none".');
   return { lines, ready: chosen.launches && (chosen.records !== false || !videos) };
+}
+
+/**
+ * The addresses a run needs that it does not start itself: the prototype when nothing in
+ * "webServer" starts it, and everything in "servers".
+ */
+export function neededAddresses(config) {
+  const started = webServers(config).map((server) => server.url ?? config.baseURL);
+  const needed = [...(started.length ? [] : [config.baseURL]), ...(config.servers ?? [])];
+  return [...new Set(needed.filter((address) => address && !started.includes(address)))];
+}
+
+/** Whether something answers at an address. Any reply counts, an error page included: the server is there. */
+async function answers(address, timeout) {
+  try {
+    await fetch(address, { method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(timeout) });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The needed addresses that do not answer. `check` stands in for the network in tests. */
+export async function unanswered(config, { timeout = 5000, check = answers } = {}) {
+  const addresses = neededAddresses(config);
+  const replies = await Promise.all(addresses.map((address) => check(address, timeout)));
+  return addresses.filter((_, index) => !replies[index]);
+}
+
+/** What to say when a run cannot start because an address is silent. */
+export function unansweredText(addresses) {
+  return (
+    `Nothing answers at ${addresses.join(' or at ')}.\n` +
+    'Start the prototype and every server it needs, then run again. If the address is wrong, change "baseURL" or\n' +
+    '"servers" in specsheet.config.json. To have the run start a server itself, give its command in "webServer".'
+  );
 }

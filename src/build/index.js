@@ -4,12 +4,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { launchOptions, loadConfig, loadRequirements } from '../config.js';
+import { ATTACH_KINDS, launchOptions, loadConfig, loadRequirements } from '../config.js';
 import { readStaticFlows } from '../check.js';
 import { fingerprint, readJson, slug, writeFile } from '../util.js';
 import { featureText } from './gherkin.js';
 import { FIT_LABELS, renderFlowSvg } from './graph.js';
-import { checklistMarkdown, commentSections, splitComment } from './markdown.js';
+import { checklistMarkdown, commentSections, fileName, imageMarker, splitComment } from './markdown.js';
 import { buildModel, formatFindings } from './model.js';
 import { renderPage } from './page.js';
 
@@ -26,13 +26,46 @@ export function hasFfmpeg() {
  * them is not noticed, and it removes the squashed frame a screenshot can leave behind.
  */
 export function shotCuts(steps) {
+  return tidyCuts(shotSpans(steps));
+}
+
+const pair = (value) => Array.isArray(value) && value.length === 2 && value.every(Number.isFinite);
+
+function shotSpans(steps) {
   const cuts = [];
   for (const step of steps ?? []) {
-    if (!Array.isArray(step.shotAt) || step.shotAt.length !== 2 || !step.shotAt.every(Number.isFinite)) continue;
+    if (!pair(step.shotAt)) continue;
     // The recording can start a moment after the page is made, which puts everything a
     // little earlier in the video than on the clock. So the cut starts well before.
-    const from = Math.max(0, step.shotAt[0] / 1000 - 0.6);
-    const to = step.shotAt[1] / 1000 + 0.45;
+    cuts.push([Math.max(0, step.shotAt[0] / 1000 - 0.6), step.shotAt[1] / 1000 + 0.45]);
+  }
+  return cuts;
+}
+
+/** The shortest wait for a page that is worth cutting, in seconds. A quicker page is left as it loaded. */
+export const LOAD_CUT_ABOVE = 2;
+
+/**
+ * The waits for a page to open, as cuts. A dev server can take many seconds over the
+ * first page, and the video would show the title card, then an empty page and a spinner.
+ * The first moment of the wait and the last are kept, so the page does not appear from
+ * nowhere. The last one is longer because the video runs a little ahead of the clock.
+ */
+export function loadCuts(steps) {
+  const cuts = [];
+  for (const step of steps ?? []) {
+    for (const wait of Array.isArray(step.waits) ? step.waits : []) {
+      if (!pair(wait) || wait[1] - wait[0] < LOAD_CUT_ABOVE * 1000) continue;
+      cuts.push([wait[0] / 1000 + 0.3, wait[1] / 1000 - 0.6]);
+    }
+  }
+  return cuts;
+}
+
+/** Cuts in order, with the ones that overlap made one, and the first frames of the recording taken off. */
+function tidyCuts(spans) {
+  const cuts = [];
+  for (const [from, to] of [...spans].sort((a, b) => a[0] - b[0])) {
     const last = cuts[cuts.length - 1];
     if (last && from <= last[1]) last[1] = Math.max(last[1], to);
     else cuts.push([from, to]);
@@ -46,6 +79,105 @@ export function shotCuts(steps) {
   return cuts.map(([from, to]) => [Number(from.toFixed(2)), Number(to.toFixed(2))]);
 }
 
+/** Everything left out of a scenario's video: the screenshot moments and the waits for a page. */
+export function videoCuts(steps) {
+  return tidyCuts([...shotSpans(steps), ...loadCuts(steps)]);
+}
+
+/** A moment on the recording's clock, in seconds, as a moment in the video once the cuts are out. */
+export function afterCuts(seconds, cuts) {
+  let removed = 0;
+  for (const [from, to] of cuts) removed += Math.max(0, Math.min(seconds, to) - from);
+  return seconds - removed;
+}
+
+// The video is looked at as small grey pictures, two a second. That is enough to tell a
+// page with nothing on it from one with something, and costs a moment per video.
+// The strip along the bottom is left out: the step's caption sits there, and a caption
+// over an empty page is still an empty page.
+const LOOK = { width: 192, height: 98, fps: 2, keep: 0.82 };
+/** How long nothing may be on screen, and how long nothing may change, before it is reported. In seconds. */
+export const QUIET = { blank: 3, still: 6 };
+
+/** Whether a picture is one flat colour but for a speck, such as a spinner on an empty page. */
+function isBlank(frame) {
+  const counts = new Uint32Array(256);
+  for (const value of frame) counts[value] += 1;
+  let mode = 0;
+  for (let value = 1; value < 256; value += 1) if (counts[value] > counts[mode]) mode = value;
+  let other = 0;
+  for (let value = 0; value < 256; value += 1) if (Math.abs(value - mode) > 12) other += counts[value];
+  return other <= frame.length * 0.003;
+}
+
+function isSame(a, b) {
+  let changed = 0;
+  for (let index = 0; index < a.length; index += 1) {
+    if (Math.abs(a[index] - b[index]) > 12 && (changed += 1) > 2) return false;
+  }
+  return true;
+}
+
+/**
+ * The stretches of a video a viewer would sit through with nothing to see: `blank`, where
+ * the screen is empty, and `still`, where nothing changes. `frames` are grey pictures,
+ * `fps` of them a second. Frames before `from` seconds are not judged empty: that is the
+ * scenario's title card. Answers [{ kind, start, seconds }], in seconds.
+ */
+export function quietStretches(frames, { fps = LOOK.fps, from = 0, limits = QUIET } = {}) {
+  const found = [];
+  const runs = (test, kind, least) => {
+    let start = null;
+    for (let index = 0; index <= frames.length; index += 1) {
+      const quiet = index < frames.length && test(index);
+      if (quiet && start === null) start = index;
+      if (!quiet && start !== null) {
+        const seconds = (index - start) / fps;
+        if (seconds >= least) found.push({ kind, start: start / fps, seconds });
+        start = null;
+      }
+    }
+  };
+  runs((index) => index / fps >= from && isBlank(frames[index]), 'blank', limits.blank);
+  const blank = [...found];
+  runs((index) => index > 0 && isSame(frames[index - 1], frames[index]), 'still', limits.still);
+  // An empty screen that does not change is one problem, not two.
+  const overlaps = (a, b) => a.start < b.start + b.seconds && b.start < a.start + a.seconds;
+  return found.filter((item) => item.kind === 'blank' || !blank.some((other) => overlaps(item, other))).sort((a, b) => a.start - b.start);
+}
+
+/** A video as small grey pictures, or null when ffmpeg cannot read it. */
+function videoFrames(file) {
+  const size = LOOK.width * LOOK.height;
+  const result = spawnSync(
+    'ffmpeg',
+    ['-loglevel', 'error', '-i', file, '-vf', `fps=${LOOK.fps},crop=iw:ih*${LOOK.keep}:0:0,scale=${LOOK.width}:${LOOK.height},format=gray`, '-f', 'rawvideo', '-'],
+    { maxBuffer: 512 * 1024 * 1024 },
+  );
+  if (result.status !== 0 || !result.stdout?.length) return null;
+  const frames = [];
+  for (let at = 0; at + size <= result.stdout.length; at += size) frames.push(result.stdout.subarray(at, at + size));
+  return frames;
+}
+
+/**
+ * What is wrong with one scenario's video, as findings without their place in a longer
+ * video: the build adds that. `cuts` are the cuts the video was made with.
+ */
+function videoProblems(file, scenario, cuts) {
+  const frames = videoFrames(file);
+  if (!frames) return [];
+  const starts = scenario.steps
+    .filter((step) => Number.isFinite(step.startedAt))
+    .map((step) => ({ title: step.title, at: afterCuts(step.startedAt / 1000, cuts) }));
+  return quietStretches(frames, { from: starts[0]?.at ?? 0 }).map((item) => {
+    // The step that was running when the stretch began. The video runs a little ahead of
+    // the clock, so a stretch that starts just before a step belongs to that step.
+    const step = starts.findLast((entry) => entry.at <= item.start + 0.3);
+    return { ...item, step: (step ?? starts[0])?.title ?? null, before: !step };
+  });
+}
+
 /** The ffmpeg filter that leaves the cuts out of a video and closes the gaps. Empty when there are none. */
 export function cutFilter(cuts) {
   if (!cuts.length) return '';
@@ -53,7 +185,7 @@ export function cutFilter(cuts) {
 }
 
 /** Copy a recording into the output folder, as MP4 when ffmpeg is available. */
-function exportVideo(source, target, useFfmpeg, cuts = []) {
+export function exportVideo(source, target, useFfmpeg, cuts = []) {
   fs.mkdirSync(path.dirname(target), { recursive: true });
   if (useFfmpeg) {
     const mp4 = `${target}.mp4`;
@@ -90,7 +222,7 @@ function videoSeconds(file) {
  * Join recordings into one MP4, in order. Returns the file, its length, and the second
  * at which each recording starts, or null when it could not be done.
  */
-function joinVideos(sources, target, workDir, cuts = []) {
+function joinVideos(sources, target, workDir, cuts = [], inspect = null) {
   fs.rmSync(workDir, { recursive: true, force: true });
   fs.mkdirSync(workDir, { recursive: true });
   try {
@@ -101,6 +233,7 @@ function joinVideos(sources, target, workDir, cuts = []) {
       const part = exportVideo(source, path.join(workDir, `part-${index}`), true, cuts[index]);
       const length = part.endsWith('.mp4') ? videoSeconds(part) : null;
       if (length === null) return null;
+      inspect?.(part, index);
       parts.push(part);
       starts.push(seconds);
       seconds += length;
@@ -197,8 +330,9 @@ export async function build(dir, { png = true, videos, log = () => {} } = {}) {
   }
 
   const files = [];
-  const add = (file, description, kind) => {
-    files.push({ path: path.relative(out, file).split(path.sep).join('/'), bytes: fs.statSync(file).size, description, kind });
+  const add = (file, description, kind, more = {}) => {
+    const relative = path.relative(out, file).split(path.sep).join('/');
+    files.push({ path: relative, name: fileName(relative), bytes: fs.statSync(file).size, description, kind, ...more });
   };
 
   // Screenshots: one file per screen, state and screen size.
@@ -218,7 +352,7 @@ export async function build(dir, { png = true, videos, log = () => {} } = {}) {
           fs.copyFileSync(best.file, target);
           canonical.set(`${viewport.name}::${screen.name}/${state.name}`, `screens/${name}`);
           if (viewport.name === config.viewports[0].name) state.outFile = `screens/${name}`;
-          add(target, `${screen.name}, ${state.name} (${viewport.name}, ${viewport.width} × ${viewport.height})`, 'screenshot');
+          add(target, `${screen.name}, ${state.name} (${viewport.name}, ${viewport.width} × ${viewport.height})`, 'screenshot', { attach: state.attach !== false });
         }
       }
     }
@@ -240,7 +374,7 @@ export async function build(dir, { png = true, videos, log = () => {} } = {}) {
           fs.mkdirSync(path.dirname(target), { recursive: true });
           fs.copyFileSync(step.shot.file, target);
           step.shot.outFile = `screens/${name}`;
-          add(target, `What was on screen when "${step.title}" failed`, 'screenshot');
+          add(target, `What was on screen when "${step.title}" failed`, 'screenshot', { attach: step.shot.attach !== false });
         } else {
           step.shot.outFile = canonical.get(key) ?? null;
         }
@@ -260,9 +394,26 @@ export async function build(dir, { png = true, videos, log = () => {} } = {}) {
     if (scenarios.length && !scenarios.some((scenario) => scenario.video && fs.existsSync(scenario.video))) {
       log('The last run recorded no video, so there are no videos. Run again with videos on to record them.');
     }
-    if (!useFfmpeg && scenarios.some((scenario) => shotCuts(scenario.steps).length)) {
-      log('ffmpeg is not installed, so the moment each screenshot is taken could not be cut from the videos. The picture can jump there.');
+    if (!useFfmpeg && scenarios.some((scenario) => videoCuts(scenario.steps).length)) {
+      log('ffmpeg is not installed, so the moment each screenshot is taken and the wait for each page could not be cut from the videos. The picture can jump there.');
     }
+    // The videos of a fast run are not the ones handed off, so they are not looked at.
+    const inspect = useFfmpeg && !results.fast && Number(config.pace) > 0;
+    const note = (scenario, problems, video, start = 0) => {
+      for (const item of problems) {
+        model.findings.video.push({
+          kind: item.kind,
+          seconds: item.seconds,
+          at: start + item.start,
+          file: fileName(video),
+          flow: scenario.flow,
+          scenario: scenario.title,
+          number: scenario.number,
+          step: item.step,
+          before: item.before,
+        });
+      }
+    };
     if (videoMode === 'flow' && !useFfmpeg) {
       log('ffmpeg is not installed, so the scenarios could not be joined into one video per flow. Wrote one video per scenario.');
     }
@@ -280,11 +431,14 @@ export async function build(dir, { png = true, videos, log = () => {} } = {}) {
             'videos',
             videoName(`${slug(flow.name)}.${slug(viewport.name)}`, [flow.name, viewport.name].join('\n')),
           );
+          const cuts = recorded.map((scenario) => videoCuts(scenario.steps));
+          const problems = [];
           const joined = joinVideos(
             recorded.map((scenario) => scenario.video),
             base,
             path.join(out, '.run', 'join'),
-            recorded.map((scenario) => shotCuts(scenario.steps)),
+            cuts,
+            inspect ? (part, index) => (problems[index] = videoProblems(part, recorded[index], cuts[index])) : null,
           );
           if (joined) {
             const file = path.relative(out, joined.file).split(path.sep).join('/');
@@ -292,6 +446,7 @@ export async function build(dir, { png = true, videos, log = () => {} } = {}) {
             flow.videos.push(video);
             recorded.forEach((scenario, index) => {
               scenario.chapter = { file, index: flow.videos.length - 1, start: joined.starts[index] };
+              note(scenario, problems[index] ?? [], file, joined.starts[index]);
             });
             add(joined.file, `Walkthrough video of the "${flow.name}" flow, every scenario in order (${video.viewportLabel})`, 'video');
             continue;
@@ -308,9 +463,11 @@ export async function build(dir, { png = true, videos, log = () => {} } = {}) {
               [flow.name, scenario.title, viewport.name].join('\n'),
             ),
           );
-          const file = exportVideo(scenario.video, base, useFfmpeg, shotCuts(scenario.steps));
+          const cuts = videoCuts(scenario.steps);
+          const file = exportVideo(scenario.video, base, useFfmpeg, cuts);
           scenario.videoFile = path.relative(out, file).split(path.sep).join('/');
           scenario.videoPath = file;
+          if (inspect && file.endsWith('.mp4')) note(scenario, videoProblems(file, scenario, cuts), scenario.videoFile);
           add(file, `Video of "${scenario.title}" (${scenario.viewportLabel})`, 'video');
         }
       }
@@ -358,14 +515,26 @@ export async function build(dir, { png = true, videos, log = () => {} } = {}) {
   writeFile(pageFile, renderPage(model, { flowImage, flowSvg, files, icon: iconMarkup() }));
   files.unshift({
     path: 'handoff.html',
+    name: 'handoff.html',
     bytes: fs.statSync(pageFile).size,
     description: 'The full handoff, with a screenshot beside each step',
     kind: 'page',
   });
 
-  // The Jira comment, split when it would not fit in one.
-  const attachments = files.filter((file) => file.kind !== 'checklist');
-  const comments = splitComment(commentSections(model, attachments), config.commentLimit);
+  // The Jira comment, split when it would not fit in one. It leaves out what the page
+  // leaves out and what is kept from the ticket, and takes only the files asked for.
+  const kinds = new Set(config.comment.attach.map((name) => ATTACH_KINDS[name]));
+  const offered = files.filter((file) => kinds.has(file.kind) && file.attach !== false);
+  const omit = [...new Set([...config.omit, ...config.comment.omit])];
+  const sections = commentSections(model, offered, { omit, images: config.comment.images });
+  const comments = splitComment(sections, config.commentLimit);
+  // A picture that has its place in the text is uploaded to be shown there. With every
+  // picture inline, one that found no place, because its section is left out, is not sent.
+  const placed = sections.join('\n');
+  const attachments = offered
+    .map((file) => ({ ...file, inline: ['screenshot', 'flow'].includes(file.kind) && placed.includes(imageMarker(file.path)) }))
+    .filter((file) => file.inline || config.comment.images !== 'inline' || !(file.kind === 'screenshot' || file.path === 'flow.png'))
+    .map(({ attach, ...file }) => file);
   const commentFiles = comments.map((text, index) => {
     const name = index === 0 ? 'comment.md' : `comment-${index + 1}.md`;
     writeFile(path.join(out, name), `${text}\n`);
@@ -384,6 +553,9 @@ export async function build(dir, { png = true, videos, log = () => {} } = {}) {
         counts: model.counts,
         comment: commentFiles,
         commentLimit: config.commentLimit,
+        // "inline": each picture has a line in the comment that marks its place.
+        images: config.comment.images,
+        omitted: omit,
         attachments,
         totalBytes: attachments.reduce((sum, file) => sum + file.bytes, 0),
       },
@@ -392,5 +564,5 @@ export async function build(dir, { png = true, videos, log = () => {} } = {}) {
     )}\n`,
   );
 
-  return { model, files, commentFiles, findings, out };
+  return { model, files, attachments, commentFiles, findings, out };
 }

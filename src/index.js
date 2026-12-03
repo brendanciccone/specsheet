@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test as base, expect as baseExpect } from '@playwright/test';
 import { loadConfig } from './config.js';
-import { cleanError, escapeHtml, keywordOf, stripKeyword } from './util.js';
+import { cleanError, escapeHtml, formatBytes, keywordOf, stripKeyword } from './util.js';
 
 const CAPTURE_MODES = ['page', 'viewport', 'none'];
 
@@ -174,6 +174,39 @@ const TYPED = ['text', 'email', 'search', 'tel', 'url', 'password', ''];
 // Pages whose scenario is being recorded at a watchable pace.
 const paced = new WeakSet();
 
+// The waits for a page to open, for each page: when the address was asked for, and when
+// there was something on the new page to check or use. In between, the video shows what
+// was there before, then an empty page or a spinner. The build cuts that wait.
+const loads = new WeakMap();
+
+/** Start timing a page that is being opened. Answers the function to call once the browser says it has loaded. */
+function loading(page) {
+  const list = loads.get(page) ?? [];
+  loads.set(page, list);
+  const entry = { from: Date.now(), ready: null, open: true };
+  list.push(entry);
+  return () => {
+    if (entry.ready === null) entry.ready = Date.now();
+  };
+}
+
+/** There is now something on the page: a check passed, or a control was there to use. */
+function arrived(page) {
+  const entry = loads.get(page)?.at(-1);
+  if (!entry?.open) return;
+  entry.ready = Date.now();
+  entry.open = false;
+}
+
+/** The waits of the step that just ended, in milliseconds from `opened`, and none left open. */
+function takeLoads(page, opened) {
+  const list = loads.get(page) ?? [];
+  loads.delete(page);
+  return list
+    .filter((entry) => entry.ready !== null && entry.ready > entry.from)
+    .map((entry) => [entry.from - opened, entry.ready - opened]);
+}
+
 /**
  * Runs in the page. Scrolls smoothly to an element that is off screen, under the caption
  * or outside the part of a scrolling panel that shows, and answers once the page has
@@ -282,7 +315,12 @@ function humanize(page) {
           await page.screencast?.showOverlay?.(wayHtml(say(args[0])), { duration: 1800 }).catch(() => {});
           await page.waitForTimeout(700).catch(() => {});
         }
-        return original.apply(page, args);
+        const loaded = loading(page);
+        try {
+          return await original.apply(page, args);
+        } finally {
+          loaded();
+        }
       };
     }
   }
@@ -301,6 +339,7 @@ function humanize(page) {
       const point = options?.position
         ? { x: box.x + options.position.x, y: box.y + options.position.y }
         : { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      arrived(view);
       await movePointer(view, point);
       if (!press) return;
       await view.waitForTimeout(110);
@@ -411,7 +450,10 @@ function shown(matchers, locator, negated = false) {
         if (name === 'toHaveCount' && (args[0] === 0) !== negated) return outcome;
         return outcome.then(async (result) => {
           // A soft check that failed has been noted, not thrown. Leave the page as it is.
-          if (failures() === before) await look(locator);
+          if (failures() === before) {
+            arrived(locator.page());
+            await look(locator);
+          }
           return result;
         });
       };
@@ -498,15 +540,35 @@ async function fullPageShot(page, file) {
   }
 }
 
+/**
+ * Put the page at its top, and answer where it was. A full-page screenshot draws a header
+ * that sticks to the top of the window wherever the window is, so on a scrolled page the
+ * header would land in the middle of the picture.
+ */
+async function toTop(page) {
+  const was = await page
+    .evaluate(() => {
+      const at = { left: window.scrollX, top: window.scrollY };
+      if (!at.left && !at.top) return null;
+      window.scrollTo({ left: 0, top: 0, behavior: 'instant' });
+      return at;
+    })
+    .catch(() => null);
+  if (was) await settle(page).catch(() => {});
+  return was;
+}
+
 async function capture(page, testInfo, record) {
   const name = `step-${String(record.index + 1).padStart(2, '0')}.png`;
   const file = path.join(testInfo.outputDir, name);
   const screencast = page.screencast;
   let caretStyle = null;
+  let scrolled = null;
   try {
     // Keep the video's step captions and click markers out of the screenshot.
     await screencast?.hideOverlays?.().catch(() => {});
     await screencast?.hideActions?.().catch(() => {});
+    if (record.capture === 'page') scrolled = await toTop(page);
     if (record.capture === 'page') {
       try {
         // Hide the blinking text cursor, as Playwright's own screenshot does.
@@ -528,6 +590,7 @@ async function capture(page, testInfo, record) {
     return null;
   } finally {
     await caretStyle?.evaluate((element) => element.remove()).catch(() => {});
+    if (scrolled) await page.evaluate((at) => window.scrollTo({ ...at, behavior: 'instant' }), scrolled).catch(() => {});
     await screencast?.showOverlays?.().catch(() => {});
     // Make the video draw a fresh frame straight away. If the capture did disturb a
     // frame, this stops that frame from lingering, which matters most at the very end.
@@ -542,10 +605,119 @@ async function capture(page, testInfo, record) {
 // before the scenario's own steps begin.
 const openedAt = new WeakMap();
 
+/**
+ * Runs in the page before anything is drawn. Hides what the config's "hide" names, such as
+ * a dev tool's button, so it is in no screenshot and no video. Each selector is its own
+ * rule, so one that is not valid CSS does not undo the others.
+ */
+function hideElements(selectors) {
+  const add = () => {
+    const style = document.createElement('style');
+    style.dataset.specsheet = 'hide';
+    style.textContent = selectors.map((selector) => `${selector} { display: none !important; }`).join('\n');
+    (document.head ?? document.documentElement).append(style);
+  };
+  if (document.documentElement) return add();
+  new MutationObserver((_, observer) => {
+    if (!document.documentElement) return;
+    observer.disconnect();
+    add();
+  }).observe(document, { childList: true });
+}
+
+// Pages showing a downloaded file, which comes down once its step has been captured.
+const filesShown = new WeakSet();
+
+/** The text of a downloaded file, or null when it is not text or is too large to be worth reading. */
+export function fileText(file) {
+  const buffer = fs.readFileSync(file);
+  if (buffer.length > 2 * 1024 * 1024 || buffer.includes(0)) return null;
+  return buffer.toString('utf8').replace(/^\uFEFF/, '');
+}
+
+/** What of a file's text is put on screen: its first lines, none too long, and how many were left out. */
+export function fileExcerpt(text, lines = 30) {
+  const all = String(text).replace(/\r\n?/g, '\n').replace(/\n+$/, '').split('\n');
+  const kept = all.slice(0, lines).map((line) => (line.length > 160 ? `${line.slice(0, 159)}…` : line));
+  return { text: kept.join('\n'), more: all.length - kept.length };
+}
+
+/** Put a downloaded file on screen, over the page, large enough to read in a screenshot and in the video. */
+async function showFile(page, file, { lines = 30 } = {}) {
+  const excerpt = file.text === null ? null : fileExcerpt(file.text, lines);
+  await page.evaluate(
+    ({ name, size, excerpt }) => {
+      document.getElementById('specsheet-file')?.remove();
+      const make = (tag, css, text) => {
+        const element = document.createElement(tag);
+        element.style.cssText = css;
+        if (text !== undefined) element.textContent = text;
+        return element;
+      };
+      const holder = make(
+        'div',
+        'position:fixed;inset:0;z-index:2147483646;display:flex;align-items:center;justify-content:center;' +
+          'background:rgba(20,20,20,.5);font-family:system-ui,-apple-system,Segoe UI,sans-serif',
+      );
+      holder.id = 'specsheet-file';
+      const card = make(
+        'div',
+        'width:min(920px,86vw);max-height:82vh;display:flex;flex-direction:column;overflow:hidden;background:#fff;color:#111;' +
+          'border-radius:12px;box-shadow:0 18px 60px rgba(0,0,0,.35);text-align:left',
+      );
+      const head = make('div', 'padding:14px 22px;border-bottom:1px solid #ddd;font-size:18px;font-weight:600;line-height:1.4');
+      head.append(make('span', 'color:#666;font-weight:500', 'Downloaded file: '), make('span', '', name), make('span', 'color:#666;font-weight:400', ` (${size})`));
+      const body = excerpt
+        ? make('pre', 'margin:0;padding:18px 22px;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere;font:16px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace', excerpt.text)
+        : make('p', 'margin:0;padding:18px 22px;font-size:16px;line-height:1.5;color:#444', 'This file is not text, so its contents are not shown.');
+      card.append(head, body);
+      if (excerpt?.more) {
+        card.append(make('div', 'padding:10px 22px;border-top:1px solid #ddd;font-size:15px;color:#666', `… and ${excerpt.more} more ${excerpt.more === 1 ? 'line' : 'lines'}`));
+      }
+      holder.append(card);
+      document.body.append(holder);
+    },
+    { name: file.name, size: formatBytes(file.bytes), excerpt },
+  );
+  filesShown.add(page);
+  // In a paced run, give the viewer a moment with the file before the checks move on.
+  if (paced.has(page)) await page.waitForTimeout(1500).catch(() => {});
+}
+
+async function hideFile(page) {
+  if (!filesShown.has(page)) return;
+  filesShown.delete(page);
+  await page.evaluate(() => document.getElementById('specsheet-file')?.remove()).catch(() => {});
+}
+
 export const test = base.extend({
   page: async ({ page }, use) => {
     openedAt.set(page, Date.now());
+    const hide = runConfig()?.hide ?? [];
+    // On the context, so a page the prototype opens in a new tab is covered as well.
+    if (hide.length) await page.context().addInitScript(hideElements, hide);
     await use(page);
+  },
+  download: async ({ page }, use, testInfo) => {
+    let count = 0;
+    await use(async (action, options = {}) => {
+      if (typeof action !== 'function') {
+        throw new Error('download() needs the action that starts the download, for example: await download(() => page.getByRole("button", { name: "Export" }).click()).');
+      }
+      const waiting = page.waitForEvent('download', options.timeout ? { timeout: options.timeout } : undefined);
+      // If the action fails, that is the error to report, not the download that never came.
+      waiting.catch(() => {});
+      await action();
+      const got = await waiting;
+      const failure = await got.failure();
+      if (failure) throw new Error(`The download did not finish: ${failure}`);
+      count += 1;
+      const name = path.basename(got.suggestedFilename()) || 'download';
+      const file = path.join(testInfo.outputDir, 'downloads', `${count}-${name}`);
+      await got.saveAs(file);
+      const found = { name, path: file, bytes: fs.statSync(file).size, text: fileText(file) };
+      return { ...found, show: (shown) => showFile(page, found, shown) };
+    });
   },
   step: async ({ page }, use, testInfo) => {
     const records = [];
@@ -567,6 +739,9 @@ export const test = base.extend({
       if (!CAPTURE_MODES.includes(captureMode)) {
         throw new Error(`step("${title}"): capture must be one of ${CAPTURE_MODES.join(', ')}.`);
       }
+      if (meta?.attach !== undefined && typeof meta.attach !== 'boolean') {
+        throw new Error(`step("${title}"): attach is true or false. false keeps the screenshot on the handoff page and out of the files for the ticket.`);
+      }
 
       const given = (value) => value !== undefined && value !== null;
       const words = (value) => typeof value === 'string' && value.trim() !== '';
@@ -586,6 +761,7 @@ export const test = base.extend({
         decision: meta?.decision ?? null,
         answer: meta?.answer ?? null,
         capture: captureMode,
+        attach: meta?.attach !== false,
         status: 'passed',
         error: null,
         screenshot: null,
@@ -594,6 +770,9 @@ export const test = base.extend({
       records.push(record);
 
       const started = Date.now();
+      // When the step starts in the recording, so a moment of the video can be traced to it.
+      record.startedAt = started - opened;
+      loads.delete(page);
       // The first step runs under the scenario's title card, which stays up until the
       // first page has loaded, so the video goes from the card straight to the page.
       const card = cards.get(page) ?? null;
@@ -615,6 +794,10 @@ export const test = base.extend({
         throw error;
       } finally {
         record.durationMs = Date.now() - started;
+        // How long each page this step opened took to have something on it. The build
+        // cuts those waits from the video and reports the long ones.
+        const waits = takeLoads(page, opened);
+        if (waits.length) record.waits = waits;
         if (pace > 0) {
           // A step that opens a page loses its caption and has not been read yet, so
           // show it again for as long as it takes to read. Otherwise the caption was read
@@ -654,12 +837,15 @@ export const test = base.extend({
         // Take the screenshot after the pause and after the caption is gone. The page has
         // had time to settle, and the caption does not flicker in the video.
         if (record.capture !== 'none') {
+          // A downloaded file is shown over what the window shows, so that is what to capture.
+          if (filesShown.has(page) && meta?.capture === undefined) record.capture = 'viewport';
           const from = Date.now() - opened;
           record.screenshot = await capture(page, testInfo, record);
           // A full-page screenshot can leave a squashed frame in the recording. Note
           // when it was taken, so that moment can be cut from the video.
           if (pace > 0 && record.capture === 'page') record.shotAt = [from, Date.now() - opened];
         }
+        await hideFile(page);
       }
     };
 
@@ -727,7 +913,7 @@ export function scenario(title, options, body) {
         { type: 'specsheet:covers', description: JSON.stringify(options?.covers ?? []) },
       ],
     },
-    async ({ page, step, context, request }, testInfo) => {
+    async ({ page, step, download, context, request }, testInfo) => {
       const pace = Number(process.env.SPECSHEET_PACE ?? runConfig()?.pace ?? 0);
       if (pace > 0) {
         // The title card, the captions and the hand-speed pointer all take time that
@@ -759,7 +945,7 @@ export function scenario(title, options, body) {
         const size = page.viewportSize() ?? { width: 1280, height: 720 };
         pointers.set(page, { at: { x: size.width * 0.55, y: size.height * 0.62 }, overlay: null });
       }
-      await body({ page, step, context, request, testInfo });
+      await body({ page, step, download, context, request, testInfo });
     },
   );
 }

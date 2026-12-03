@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { build, hasFfmpeg } from '../src/build/index.js';
 import { formatSizeCheck, readStaticFlows, sizeCheck } from '../src/check.js';
 import { CONFIG_FILE, REQUIREMENTS_FILE, VIDEO_MODES, loadConfig } from '../src/config.js';
-import { browserReport, environmentProblem } from '../src/doctor.js';
+import { browserReport, environmentProblem, neededAddresses, unanswered, unansweredText } from '../src/doctor.js';
 import { formatBytes, plural, readJson, viewportLabel, writeFile } from '../src/util.js';
 
 const HELP = `Specsheet: turn a ticket and a design into everything engineering needs.
@@ -168,7 +168,12 @@ function printFiles(built) {
   for (const comment of commentFiles) {
     console.log(`  ${comment.path} (${comment.chars.toLocaleString('en-US')} of ${limit.toLocaleString('en-US')} characters for one Jira comment)`);
   }
-  console.log('  manifest.json lists every file with its size, for the preview before posting.');
+  console.log('  manifest.json lists every file that goes to the ticket with its size, for the preview before posting.');
+  // Full paths, so the person handing off can open the result and judge it with their own eyes.
+  console.log('\nTo look at it yourself, open:');
+  console.log(`  ${path.join(out, 'handoff.html')}`);
+  for (const video of videos) console.log(`  ${path.join(out, video.path)}`);
+  if (screenshots.length) console.log(`  ${path.join(out, 'screens')}${path.sep}`);
 }
 
 async function run(target, flags) {
@@ -182,6 +187,14 @@ async function run(target, flags) {
     console.error('\nNo scenarios found. Add files ending in .scenario.js to the scenarios folder.');
     process.exit(2);
   }
+  // A prototype that is started elsewhere has to be up, and so does anything it needs. Say
+  // so now: otherwise every scenario fails on its first step, which reads as a broken design.
+  const silent = await unanswered(config);
+  if (silent.length) {
+    console.error(`\nThe run could not start. ${unansweredText(silent)}`);
+    process.exit(2);
+  }
+
   console.log(`\nRunning ${plural(scenarioCount, 'scenario')} at ${config.viewports.map(viewportLabel).join(' and ')}...`);
 
   const require = createRequire(import.meta.url);
@@ -242,6 +255,14 @@ async function main() {
     const config = target ? loadConfig(resolveFolder(target)) : null;
     const report = await browserReport(config?.browser ?? 'chromium', { videos: (config?.videos ?? 'flow') !== 'none' });
     for (const line of report.lines) console.log(line);
+    // The addresses this handoff needs. A prototype that is not up yet is not a fault of
+    // this computer, so it is said and does not change the result.
+    if (config) {
+      const silent = await unanswered(config);
+      for (const address of neededAddresses(config)) {
+        console.log(silent.includes(address) ? `Address: nothing answers at ${address} yet. It has to be running before a run.` : `Address: ${address} answers.`);
+      }
+    }
     console.log(hasFfmpeg() ? 'ffmpeg is installed. A flow\'s scenarios can be joined into one walkthrough video.' : FFMPEG_MISSING);
     // Two different ffmpegs. The one checked just above only joins videos, so without it a
     // run still works. Playwright's own records them: when videos are wanted and it is

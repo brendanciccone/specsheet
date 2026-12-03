@@ -20,12 +20,36 @@ export const WARN_AT = { scenarios: 12, screens: 8, requirements: 8 };
 
 const WARN_AT_HELP = `${CONFIG_FILE}: "warnAt" takes a number, or "scenarios", "screens" and "requirements" as numbers.`;
 
+/**
+ * The parts of a handoff that can be left out. "findings" is the "To be aware of" list,
+ * "notes" the decisions under the requirements, and "ticketLink" the ticket line of the
+ * summary.
+ */
+export const SECTIONS = ['findings', 'requirements', 'notes', 'flow', 'scenarios', 'checklist', 'states', 'assumed', 'questions', 'files', 'ticketLink'];
+
+/** Where a picture goes in the ticket comment: in its place in the text, in the list of files, or both. */
+export const IMAGE_MODES = ['inline', 'attached', 'both'];
+
+/** The kinds of file that can go to the ticket with the comment, as the config names them. */
+export const ATTACH_KINDS = { page: 'page', flow: 'flow', screenshots: 'screenshot', videos: 'video', features: 'feature' };
+
+/**
+ * What the ticket comment leaves out unless asked. The findings and the open questions
+ * are for the person handing off: they stay on the handoff page, and go to the ticket
+ * when that person chooses. The ticket's own key has no place in a comment on that ticket.
+ */
+export const COMMENT_OMIT = ['findings', 'questions', 'ticketLink'];
+
 export const DEFAULTS = {
   title: '',
   ticket: null, // { key, url }
-  design: null, // { source, link, rebuilt }
+  design: null, // { source, label, link, rebuilt }
   baseURL: 'http://localhost:3000',
-  webServer: null, // { command, url, cwd }
+  webServer: null, // { command, url, cwd }, or a list of them. null: the prototype is started by someone else
+  servers: [], // other addresses that must answer before a run, such as a mock backend
+  hide: [], // CSS selectors hidden on every page, for dev-only overlays
+  omit: [], // sections left out of the page and the comment. See SECTIONS
+  comment: null, // { omit, images, attach }. See commentSettings
   viewports: [{ name: 'Desktop', width: 1440, height: 900 }],
   data: 'mock', // 'mock' | 'real'
   format: 'gherkin', // 'gherkin' | 'checklist'
@@ -45,8 +69,47 @@ const SOURCES = {
   figma: 'Figma',
 };
 
-export function sourceLabel(source) {
-  return SOURCES[source] ?? source ?? 'Not stated';
+/**
+ * What to call where the design was made. Takes the "design" of the config, or a source
+ * name alone. A "label" is used as written, and so is a source that is not one of the
+ * known ones, so any tool can be named.
+ */
+export function sourceLabel(design) {
+  const source = design && typeof design === 'object' ? design.source : design;
+  const label = design && typeof design === 'object' && typeof design.label === 'string' ? design.label.trim() : '';
+  return label || (SOURCES[source] ?? source ?? 'Not stated');
+}
+
+const list = (value) => Array.isArray(value) && value.every((item) => typeof item === 'string' && item.trim() !== '');
+
+function sectionList(value, key) {
+  if (value === undefined || value === null) return null;
+  if (!list(value) || value.some((name) => !SECTIONS.includes(name))) {
+    throw new Error(`${CONFIG_FILE}: "${key}" is a list of sections to leave out. The sections are ${SECTIONS.join(', ')}.`);
+  }
+  return [...new Set(value)];
+}
+
+/** The "comment" block of the config with every setting filled in. */
+export function commentSettings(raw) {
+  if (raw !== undefined && raw !== null && (typeof raw !== 'object' || Array.isArray(raw))) {
+    throw new Error(`${CONFIG_FILE}: "comment" takes "omit", "images" and "attach".`);
+  }
+  const images = raw?.images ?? 'inline';
+  if (!IMAGE_MODES.includes(images)) {
+    throw new Error(`${CONFIG_FILE}: "comment.images" must be one of ${IMAGE_MODES.join(', ')}.`);
+  }
+  const attach = raw?.attach ?? Object.keys(ATTACH_KINDS);
+  if (!Array.isArray(attach) || attach.some((name) => !Object.hasOwn(ATTACH_KINDS, name))) {
+    throw new Error(`${CONFIG_FILE}: "comment.attach" is a list of the files that go to the ticket: ${Object.keys(ATTACH_KINDS).join(', ')}.`);
+  }
+  return { omit: sectionList(raw?.omit, 'comment.omit') ?? [...COMMENT_OMIT], images, attach: [...new Set(attach)] };
+}
+
+/** The servers a run starts itself, as a list. Empty when the prototype is started elsewhere. */
+export function webServers(config) {
+  if (!config.webServer) return [];
+  return Array.isArray(config.webServer) ? config.webServer : [config.webServer];
 }
 
 /** How Playwright starts the chosen browser: its own Chromium, or an installed Chrome or Edge. */
@@ -90,6 +153,21 @@ export function loadConfig(dir) {
   if (!BROWSERS.includes(config.browser)) {
     throw new Error(`${CONFIG_FILE}: "browser" must be one of ${BROWSERS.join(', ')}.`);
   }
+  for (const server of webServers(config)) {
+    if (!server || typeof server !== 'object' || typeof server.command !== 'string' || !server.command.trim()) {
+      throw new Error(`${CONFIG_FILE}: "webServer" needs a "command" for each server it starts, or null when the prototype is started elsewhere.`);
+    }
+  }
+  config.servers ??= [];
+  if (!list(config.servers) || config.servers.some((address) => !/^https?:\/\//.test(address) || !URL.canParse(address))) {
+    throw new Error(`${CONFIG_FILE}: "servers" is a list of full addresses, for example ["http://localhost:4000"].`);
+  }
+  config.hide ??= [];
+  if (!list(config.hide)) {
+    throw new Error(`${CONFIG_FILE}: "hide" is a list of CSS selectors, for example [".tsqd-open-btn-container"].`);
+  }
+  config.omit = sectionList(config.omit, 'omit') ?? [];
+  config.comment = commentSettings(config.comment);
   return config;
 }
 
