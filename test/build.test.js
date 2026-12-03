@@ -813,3 +813,15 @@ test('a downloaded file: text is read, and only its first lines are shown', asyn
   assert.deepEqual(fileExcerpt('a\r\nb\nc\n', 2), { text: 'a\nb', more: 1 });
   assert.equal(fileExcerpt('x'.repeat(200)).text.length, 160);
 });
+
+test('a video player has the shape of the screen that was recorded, so nothing is cut off', async () => {
+  const { renderPage } = await import('../src/build/page.js');
+  const built = model();
+  const flow = built.flows[0];
+  flow.videos = [{ file: 'videos/flow.desktop.mp4', path: '/nowhere/flow.mp4', viewport: { name: 'Desktop', width: 1440, height: 1024 }, viewportLabel: 'Desktop', seconds: 75 }];
+  flow.scenarios[0].videoFile = 'videos/one.mp4';
+  const html = renderPage(built, { flowImage: null });
+  assert.match(html, /id="flow-0-video-0" style="--w:1440;--h:1024"/);
+  assert.match(html, /<video class="walkthrough no-copy" style="--w:1440;--h:900" controls/);
+  assert.match(html, /aspect-ratio: var\(--w, 16\) \/ var\(--h, 10\)/);
+});

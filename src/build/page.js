@@ -154,7 +154,10 @@ section, article { scroll-margin-top: 12px; }
 details.fold > summary { display: flex; align-items: center; gap: 6px; cursor: pointer; margin-bottom: 10px; color: var(--accent); list-style: none; }
 details.fold > summary::-webkit-details-marker { display: none; }
 .scenario-meta { margin: 4px 0 12px; color: var(--muted); font-size: 14px; }
-video.walkthrough { display: block; width: 100%; max-width: 720px; height: auto; margin: 0 0 16px; border: 1px solid var(--line, #dedede); border-radius: 8px; background: var(--soft); aspect-ratio: 16 / 10; object-fit: cover; object-position: top; }
+/* The player has the shape of the screen that was recorded, so none of the video is cut off.
+   The picture shown before it plays is a full-page screenshot, which is taller: its top is shown.
+   A tall screen, such as a phone, is kept to the height of the window. */
+video.walkthrough { display: block; width: min(100%, 720px, calc(80vh * var(--w, 16) / var(--h, 10))); height: auto; margin: 0 0 16px; border: 1px solid var(--line, #dedede); border-radius: 8px; background: var(--soft); aspect-ratio: var(--w, 16) / var(--h, 10); object-fit: cover; object-position: top; }
 video.walkthrough[hidden] { display: none; }
 .step { margin: 0 0 6px; }
 .scenario-number { color: var(--muted); font-weight: 600; margin-right: 2px; }
@@ -811,6 +814,12 @@ function stepHtml(step, inline = '') {
   return html;
 }
 
+/** The shape of a recording, for its player. Empty when the screen size is not known. */
+function shape(viewport) {
+  const { width, height } = viewport ?? {};
+  return Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0 ? ` style="--w:${width};--h:${height}"` : '';
+}
+
 /** The walkthrough videos of a flow: one player per screen size, with the file named beside it. */
 function flowVideosHtml(flow, flowKey) {
   return (flow.videos ?? [])
@@ -819,7 +828,7 @@ function flowVideosHtml(flow, flowKey) {
       return (
         `<p class="scenario-meta">Walkthrough video, every scenario in order (${escapeHtml(video.viewportLabel)}, ${clock(video.seconds)}): ` +
         `<a href="${escapeHtml(video.file)}">${escapeHtml(video.file)}</a></p>` +
-        `<video class="walkthrough no-copy" id="${flowKey}-video-${index}" controls preload="metadata" src="${escapeHtml(source)}" ` +
+        `<video class="walkthrough no-copy" id="${flowKey}-video-${index}"${shape(video.viewport)} controls preload="metadata" src="${escapeHtml(source)}" ` +
         `aria-label="${escapeHtml(`Walkthrough video of ${flow.name}`)}" onerror="this.hidden=true"></video>`
       );
     })
@@ -843,7 +852,7 @@ function scenarioHtml(scenario, key, manyViewports, flowKey, shown, open) {
   // and its player hides itself if the page has been moved away from that folder.
   const source = scenario.videoFile ? (scenario.videoPath && videoUri(scenario.videoPath)) || scenario.videoFile : null;
   const player = source
-    ? `<video class="walkthrough no-copy" controls preload="metadata" src="${escapeHtml(source)}" ` +
+    ? `<video class="walkthrough no-copy"${shape(scenario.viewport)} controls preload="metadata" src="${escapeHtml(source)}" ` +
       `aria-label="${escapeHtml(`Video of ${scenario.title}`)}" onerror="this.hidden=true"></video>`
     : '';
   const title = manyViewports ? `${scenario.title} (${scenario.viewport.name})` : scenario.title;
