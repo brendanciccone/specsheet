@@ -93,7 +93,9 @@ export function afterCuts(seconds, cuts) {
 
 // The video is looked at as small grey pictures, two a second. That is enough to tell a
 // page with nothing on it from one with something, and costs a moment per video.
-const LOOK = { width: 192, height: 120, fps: 2 };
+// The strip along the bottom is left out: the step's caption sits there, and a caption
+// over an empty page is still an empty page.
+const LOOK = { width: 192, height: 98, fps: 2, keep: 0.82 };
 /** How long nothing may be on screen, and how long nothing may change, before it is reported. In seconds. */
 export const QUIET = { blank: 3, still: 6 };
 
@@ -149,7 +151,7 @@ function videoFrames(file) {
   const size = LOOK.width * LOOK.height;
   const result = spawnSync(
     'ffmpeg',
-    ['-loglevel', 'error', '-i', file, '-vf', `fps=${LOOK.fps},scale=${LOOK.width}:${LOOK.height},format=gray`, '-f', 'rawvideo', '-'],
+    ['-loglevel', 'error', '-i', file, '-vf', `fps=${LOOK.fps},crop=iw:ih*${LOOK.keep}:0:0,scale=${LOOK.width}:${LOOK.height},format=gray`, '-f', 'rawvideo', '-'],
     { maxBuffer: 512 * 1024 * 1024 },
   );
   if (result.status !== 0 || !result.stdout?.length) return null;
@@ -171,7 +173,7 @@ function videoProblems(file, scenario, cuts) {
   return quietStretches(frames, { from: starts[0]?.at ?? 0 }).map((item) => {
     // The step that was running when the stretch began. The video runs a little ahead of
     // the clock, so a stretch that starts just before a step belongs to that step.
-    const step = starts.findLast((entry) => entry.at <= item.start + 0.7);
+    const step = starts.findLast((entry) => entry.at <= item.start + 0.3);
     return { ...item, step: (step ?? starts[0])?.title ?? null, before: !step };
   });
 }
