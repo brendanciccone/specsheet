@@ -34,10 +34,11 @@ export const IMAGE_MODES = ['inline', 'attached', 'both'];
 export const ATTACH_KINDS = { page: 'page', flow: 'flow', screenshots: 'screenshot', videos: 'video', features: 'feature' };
 
 /**
- * What the ticket comment leaves out unless asked. Both are for the person handing off:
- * they stay on the handoff page, and go to the ticket when that person chooses.
+ * What the ticket comment leaves out unless asked. The findings and the open questions
+ * are for the person handing off: they stay on the handoff page, and go to the ticket
+ * when that person chooses. The ticket's own key has no place in a comment on that ticket.
  */
-export const COMMENT_OMIT = ['findings', 'questions'];
+export const COMMENT_OMIT = ['findings', 'questions', 'ticketLink'];
 
 export const DEFAULTS = {
   title: '',

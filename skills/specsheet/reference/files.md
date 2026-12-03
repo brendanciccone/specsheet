@@ -23,7 +23,7 @@ handoff/HELP-12/
   "format": "gherkin",
   "hide": [".tsqd-open-btn-container"],
   "omit": ["checklist"],
-  "comment": { "omit": ["findings", "questions"], "images": "inline" }
+  "comment": { "omit": ["findings", "questions", "ticketLink"], "images": "inline" }
 }
 ```
 
@@ -43,7 +43,7 @@ handoff/HELP-12/
 | `data` | `mock` or `real` |
 | `format` | `gherkin` or `checklist`: which one appears in the ticket text |
 | `omit` | Optional. Sections left out of the page and the comment alike: any of `findings` (the "To be aware of" list), `requirements`, `notes` (the decisions under the requirements), `flow`, `scenarios`, `checklist`, `states`, `assumed`, `questions`, `files`, `ticketLink` (the ticket line of the summary). A name that is not one of these stops the run |
-| `comment.omit` | Optional. Sections left out of the ticket comment only. Defaults to `["findings", "questions"]`: both stay on the page, and go to the ticket only when the user asks. `[]` puts everything in the ticket |
+| `comment.omit` | Optional. Sections left out of the ticket comment only. Defaults to `["findings", "questions", "ticketLink"]`: the first two stay on the page and go to the ticket only when the user asks, and a comment on a ticket has no need to name that ticket. `[]` puts everything in the ticket |
 | `comment.images` | Optional. Where the user flow and the screenshots go in the comment. `inline` (the default): each has a line that marks its place, under the heading or the scenario it belongs to. `attached`: they are named in the list of files. `both`: both |
 | `comment.attach` | Optional. Which files go to the ticket: any of `page`, `flow`, `screenshots`, `videos`, `features`. Defaults to all five |
 | `videos` | `flow` (one walkthrough video per flow, the default), `scenario` (one per scenario) or `none`. With `none` nothing is recorded, so choosing videos later needs a new run |

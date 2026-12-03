@@ -90,7 +90,7 @@ videos, a Gherkin feature file per flow, the checklist and the text for a Jira c
 
 What appears is yours to choose in `specsheet.config.json`. `omit` leaves sections out of
 the page and the comment, and `comment` sets what the ticket gets: the sections it leaves
-out (open questions and the "To be aware of" list, unless you say otherwise), whether
+out (open questions, the "To be aware of" list and the ticket's own key, unless you say otherwise), whether
 the pictures are marked in place in the text or listed as files, and which files go with
 it. `hide` takes CSS selectors for dev-only overlays that should be in no screenshot or
 video. Each file is described under

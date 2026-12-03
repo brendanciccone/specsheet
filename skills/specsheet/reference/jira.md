@@ -16,16 +16,20 @@ Find this out in step 2, before any work is done, not at the end. Look at what t
 connection offers. Do not test it by writing to the ticket.
 
 - **Can it add a comment?** If not, the user pastes `comment.md` themselves.
-- **Can it upload a file to the ticket?** Many connections cannot, and a Jira site can
-  refuse uploads through a connection even when the user can attach files by hand.
+- **Can it upload a file to the ticket?** When it has an upload tool, expect it to
+  work: you upload the files and place the pictures, and the user does nothing by hand.
+  A Jira site can still refuse, when the user's account may not attach files through a
+  connection. That is a permission for their Jira admin to give, and it only shows when
+  an upload is tried.
 - **Never build an upload yourself out of a token** (rule 11): no shell command that
   carries one, and no asking the user to paste one. Use an upload tool only when the
   connection has one.
 
-Say what you found in the setup question and offer the fallback then: "This connection
-can post the comment but cannot upload files. I'll post the text, with a line marking
-where each picture goes, and you drag the files in. OK?" If an upload is refused later
-all the same, fall back the same way and say so.
+Say what you found in the setup question. With an upload tool: "I'll post the comment
+with the pictures in place and attach the files. If Jira refuses the upload, I'll post
+the text and give you the files to drag in." With none: "This connection can post the
+comment but cannot upload files. I'll post the text, with a line marking where each
+picture goes, and give you the files to drag in. OK?"
 
 ## What goes to the ticket
 
@@ -37,7 +41,8 @@ The user decides, in the setup question. The answers are settings in
   leaves it out of the comment only.
 - **Open questions and "To be aware of" stay out of the ticket by default.** They are on
   the handoff page for the user, who decides what to raise and with whom. Put them in
-  the ticket only when the user asks: take them out of `comment.omit`.
+  the ticket only when the user asks: take them out of `comment.omit`. The comment also
+  leaves out the line that names the ticket, since it is posted on that ticket.
 - **Pictures.** `comment.images` is `inline` (the default), `attached` or `both`.
 - **Files.** `comment.attach` lists what goes with the comment: `page`, `flow`,
   `screenshots`, `videos`, `features`.
@@ -112,8 +117,10 @@ Then tell the user what was posted, with the ticket link.
 Say plainly what was not posted and why, and leave the rest for the user to do by hand:
 
 - **No upload tool, or an upload is refused.** Post the comment with its `[image: ...]`
-  lines, then give the user the full path of the `out/` folder and the list of files, so
-  they can drag them in.
+  lines, then give the user the full path of the `out/` folder and the list of files, in
+  the order the lines appear, so they can drag each one in. If Jira refused, say that it
+  is a permission on their account for uploads through a connection, which their Jira
+  admin can give.
 - **A file is over the site's attachment limit.** Jira Cloud allows 1 GB per file by
   default, self-hosted Jira often 10 MB, and an admin can set either lower. Skip that
   file and name it.

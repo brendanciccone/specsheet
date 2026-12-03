@@ -127,8 +127,8 @@ Then ask once, in one message, with the likely answers filled in:
 > For the ticket: every section except open questions and "To be aware of", which stay
 > on the handoff page for you. Pictures in the comment, under the scenario each belongs
 > to. Attached: the handoff page, the video and the feature file.
-> The Jira connection can post the comment but not upload files, so I'll post the text
-> and you drag the files in.
+> I'll post the comment with the pictures in place and attach the files. If Jira refuses
+> the upload, I'll post the text and give you the files to drag in.
 > Confirm or change?
 
 - **Screen size** comes from this ticket's design: frame sizes in Figma, Paper or Claude

@@ -700,7 +700,7 @@ test('the config: sections, pictures and files for the ticket are checked', asyn
       return loadConfig(dir);
     };
     // Open questions and the findings are the author's to share, so the ticket leaves them out unless asked.
-    assert.deepEqual(load({}).comment, { omit: ['findings', 'questions'], images: 'inline', attach: ['page', 'flow', 'screenshots', 'videos', 'features'] });
+    assert.deepEqual(load({}).comment, { omit: ['findings', 'questions', 'ticketLink'], images: 'inline', attach: ['page', 'flow', 'screenshots', 'videos', 'features'] });
     assert.deepEqual(load({}).omit, []);
     assert.deepEqual(load({ comment: { omit: [], images: 'both', attach: ['page'] } }).comment, { omit: [], images: 'both', attach: ['page'] });
     assert.throws(() => load({ omit: ['state'] }), /"omit" is a list of sections/);
