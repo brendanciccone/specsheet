@@ -305,9 +305,9 @@ test('a requirement links to the scenario that proves it, in the right flow', as
   const inFlow = (flow, covers) => ({ ...scenario('Submit <b>', covers, [step('Given I start', flow, 'ready')]), flow, declaredStates: {} });
   const raw = { finishedAt: '2026-11-15T12:00:00.000Z', errors: [], scenarios: [inFlow('Sign up', ['R<1>']), inFlow('Sign in', ['R2'])] };
   const built = buildModel({ results: raw, config, requirements: [{ id: 'R2', text: 'Sign in', source: 'stated' }], openQuestions: [] });
-  assert.deepEqual(built.requirements[0].proof, [{ flow: 'Sign in', title: 'Submit <b>', label: '1. Submit <b>' }]);
+  assert.deepEqual(built.requirements[0].proof, [{ flow: 'Sign in', title: 'Submit <b>', label: 'Scenario 1: Submit <b>' }]);
   const html = renderPage(built, { flowImage: null });
-  assert.match(html, /<td><a href="#flow-1-scenario-0">1\. Submit &lt;b&gt;<\/a><\/td>/);
+  assert.match(html, /<td><a href="#flow-1-scenario-0">Scenario 1: Submit &lt;b&gt;<\/a><\/td>/);
   // The ids a scenario covers are text, not markup.
   assert.match(html, /<span class="scenario-brief">R&lt;1&gt; · /);
 });
@@ -423,7 +423,7 @@ test('the page folds passing scenarios once there are many, and lists them in th
   assert.equal((few.match(/<details open>/g) ?? []).length, 3, 'a short page shows every scenario');
   assert.match(few, /<nav class="toc no-copy"/);
   assert.match(few, /<a href="#flow-0-scenario-1"><span class="mark bad"/);
-  assert.match(few, /<td><a href="#flow-0-scenario-0">1\. Payment succeeds<\/a>/);
+  assert.match(few, /<td><a href="#flow-0-scenario-0">Scenario 1: Payment succeeds<\/a>/);
   assert.match(few, /<h3><span class="scenario-number">2\.<\/span> Card is declined<\/h3>/);
 
   const raw = results();
@@ -441,7 +441,7 @@ test('scenarios are numbered within their flow, once per scenario', () => {
   raw.scenarios.push({ ...raw.scenarios[0], viewport: { name: 'Phone', width: 390, height: 844 } });
   const built = buildModel({ results: raw, config, requirements, openQuestions: [], staticFlows });
   assert.deepEqual(built.flows[0].scenarios.map((item) => item.number), [1, 2, 3, 1]);
-  assert.deepEqual(built.requirements[0].scenarios, ['1. Payment succeeds', '3. Receipt is offered']);
+  assert.deepEqual(built.requirements[0].scenarios, ['Scenario 1: Payment succeeds', 'Scenario 3: Receipt is offered']);
 });
 
 test('states are listed one screen to a row', async () => {
@@ -543,7 +543,7 @@ test('a flow video gets a player, and each scenario a link to its start', async 
   assert.match(html, /href="videos\/flow\.desktop\.mp4#t=65" data-video="flow-0-video-0" data-start="65\.40">In the video at 1:05</);
 
   const text = scenariosMarkdown(flow, built);
-  assert.match(text, /Walkthrough video \(Desktop\): videos\/flow\.desktop\.mp4\n- 0:00 /);
+  assert.match(text, /Walkthrough video \(Desktop\): flow\.desktop\.mp4\n- 0:00 Scenario 1: /);
   assert.match(text, /\n- 1:05 /);
 });
 
@@ -628,4 +628,188 @@ test('user flow: an action is told apart from an answer by its colour', () => {
   raw.scenarios = [scenario('Paid', ['R1'], [step('Given I am on the payment step', 'checkout/payment', 'ready'), step('When I pay', 'checkout/payment', 'submitting'), step('Then I see my order', 'checkout/done', 'loaded')])];
   const auto = renderFlowSvg(buildModel({ results: raw, config, requirements, staticFlows }));
   assert.match(auto, /class="edge-label-box edge-label-box-auto"\/><text[^>]*class="edge-label edge-label-auto">Automatically</);
+});
+
+test('the comment puts each scenario under its own heading, with its pictures under its steps', () => {
+  const built = model();
+  const flow = built.flows[0];
+  const shot = (file) => ({ outFile: file, attach: true });
+  flow.scenarios[0].steps[0].shot = shot('screens/01-ready.png');
+  flow.scenarios[0].steps[2].shot = shot('screens/02-done.png');
+  // The same screen in a later scenario: its picture is already in the comment.
+  flow.scenarios[2].steps[1].shot = shot('screens/02-done.png');
+  const files = [
+    { path: 'handoff.html', kind: 'page', bytes: 10, description: 'The page' },
+    { path: 'flow.png', kind: 'flow', bytes: 10, description: 'User flow' },
+    { path: 'screens/01-ready.png', kind: 'screenshot', bytes: 10, description: 'Ready' },
+    { path: 'screens/02-done.png', kind: 'screenshot', bytes: 10, description: 'Done' },
+  ];
+
+  const inline = commentSections(built, files, { images: 'inline' }).join('\n\n');
+  assert.match(inline, /### User flow\n\n\[image: flow\.png\]/);
+  assert.match(inline, /#### Scenario 1: Payment succeeds\n\n```gherkin\n@R1\nScenario: Payment succeeds\n[\s\S]*?```\n\n\[image: 01-ready\.png\] Given I am on the payment step\n\n\[image: 02-done\.png\] Then I see my order confirmation/);
+  assert.equal(inline.split('[image: 02-done.png]').length, 2, 'a picture is placed once');
+  // Pictures in the text are not listed again, and a file is named as the ticket will name it.
+  assert.match(inline, /### Files\n\n- handoff\.html \(10 B\): The page$/);
+
+  const attached = commentSections(built, files).join('\n\n');
+  assert.doesNotMatch(attached, /\[image: /);
+  assert.match(attached, /- 01-ready\.png \(10 B\): Ready/);
+  assert.match(attached, /#### Scenario 2: Card is declined/);
+
+  const both = commentSections(built, files, { images: 'both' }).join('\n\n');
+  assert.match(both, /\[image: 01-ready\.png\]/);
+  assert.match(both, /- 01-ready\.png \(10 B\): Ready/);
+});
+
+test('sections named in "omit" are left out of the comment and the page', async () => {
+  const { renderPage } = await import('../src/build/page.js');
+  const built = buildModel({ results: results(), config, requirements: [{ ...requirements[0], note: 'Cards only.' }, ...requirements.slice(1)], openQuestions: ['Is a receipt needed?'], assumed: ['Dialogs close on Escape.'], staticFlows });
+  const files = [{ path: 'handoff.html', kind: 'page', bytes: 10, description: 'The page' }];
+
+  const full = commentSections(built, files).join('\n\n');
+  for (const heading of ['To be aware of', 'Requirements', 'States', 'Assumed standard behaviour', 'Open questions', 'Files']) assert.match(full, new RegExp(`### ${heading}`));
+  assert.match(full, /- Ticket: SHOP-7/);
+  assert.match(full, /Notes:\n- R1: Cards only\./);
+
+  const omit = ['findings', 'states', 'assumed', 'questions', 'files', 'notes', 'ticketLink'];
+  const text = commentSections(built, files, { omit }).join('\n\n');
+  assert.doesNotMatch(text, /To be aware of|### States|Assumed standard behaviour|Open questions|### Files|Notes:|Ticket:/);
+  assert.match(text, /### Requirements/);
+  assert.match(text, /#### Scenario 1: /);
+
+  built.meta.omit = [...omit, 'checklist'];
+  const html = renderPage(built, { flowImage: null, files });
+  for (const id of ['states', 'assumed', 'questions', 'files', 'checklist']) {
+    assert.doesNotMatch(html, new RegExp(`<section id="${id}"`));
+    assert.doesNotMatch(html, new RegExp(`href="#${id}"`), `nothing links to ${id}`);
+  }
+  assert.doesNotMatch(html, /req-note">|open questions?<\/span>|states? not shown<\/span>/);
+  assert.match(html, /<section id="requirements"/);
+});
+
+test('the config: sections, pictures and files for the ticket are checked', async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { loadConfig, sourceLabel } = await import('../src/config.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'specsheet-config-'));
+  try {
+    const load = (value) => {
+      fs.writeFileSync(path.join(dir, 'specsheet.config.json'), JSON.stringify(value));
+      return loadConfig(dir);
+    };
+    // Open questions and the findings are the author's to share, so the ticket leaves them out unless asked.
+    assert.deepEqual(load({}).comment, { omit: ['findings', 'questions'], images: 'inline', attach: ['page', 'flow', 'screenshots', 'videos', 'features'] });
+    assert.deepEqual(load({}).omit, []);
+    assert.deepEqual(load({ comment: { omit: [], images: 'both', attach: ['page'] } }).comment, { omit: [], images: 'both', attach: ['page'] });
+    assert.throws(() => load({ omit: ['state'] }), /"omit" is a list of sections/);
+    assert.throws(() => load({ comment: { omit: ['nope'] } }), /"comment\.omit"/);
+    assert.throws(() => load({ comment: { images: 'embedded' } }), /"comment\.images"/);
+    assert.throws(() => load({ comment: { attach: ['video'] } }), /"comment\.attach"/);
+    assert.throws(() => load({ hide: '.dev' }), /"hide" is a list of CSS selectors/);
+    assert.throws(() => load({ servers: ['localhost:4000 mock'] }), /"servers"/);
+    assert.throws(() => load({ webServer: [{ url: 'http://localhost:1' }] }), /"webServer" needs a "command"/);
+    assert.equal(load({ webServer: [{ command: 'a' }, { command: 'b' }] }).webServer.length, 2);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  // Any tool can be named, and a label is used as written.
+  assert.equal(sourceLabel({ source: 'claude-code' }), 'Claude Code');
+  assert.equal(sourceLabel({ source: 'claude-code', label: 'Onlook prototype' }), 'Onlook prototype');
+  assert.equal(sourceLabel({ source: 'Onlook' }), 'Onlook');
+  assert.equal(sourceLabel(null), 'Not stated');
+});
+
+test('a state is kept from the ticket only when every step that shows it says so', () => {
+  const run = results();
+  run.scenarios[0].steps[0].screenshot = '/a.png';
+  run.scenarios[0].steps[0].attach = false;
+  run.scenarios[1].steps[0].screenshot = '/b.png';
+  run.scenarios[0].steps[2].screenshot = '/c.png';
+  run.scenarios[0].steps[2].attach = false;
+  const built = buildModel({ results: run, config, requirements, staticFlows });
+  const state = (screen, name) => built.flows[0].screens.find((item) => item.name === screen).states.find((item) => item.name === name);
+  assert.equal(state('checkout/payment', 'ready').attach, true, 'another scenario still wants it');
+  assert.equal(state('checkout/done', 'loaded').attach, false);
+});
+
+test('the video: a long wait for a page is cut, with a moment kept either side', async () => {
+  const { afterCuts, loadCuts, videoCuts } = await import('../src/build/index.js');
+  // A quick page is left as it loaded.
+  assert.deepEqual(loadCuts([{ waits: [[1000, 2500]] }]), []);
+  assert.deepEqual(loadCuts([{ waits: [[1500, 9500]] }]), [[1.8, 8.9]]);
+  assert.deepEqual(loadCuts([{ waits: 'soon' }, { waits: [[1, null]] }, {}]), []);
+  // Together with the screenshot moments, in order, and joined where they meet.
+  assert.deepEqual(videoCuts([{ waits: [[1500, 9500]], shotAt: [9000, 9300] }, { shotAt: [14000, 14200] }]), [[0, 0.12], [1.8, 9.75], [13.4, 14.65]]);
+  assert.equal(afterCuts(12, [[0, 0.12], [1.8, 9.75]]).toFixed(2), '3.93');
+  assert.equal(afterCuts(5, [[1.8, 9.75]]).toFixed(2), '1.80');
+});
+
+test('the video: an empty screen and a screen where nothing changes are found', async () => {
+  const { quietStretches } = await import('../src/build/index.js');
+  const { formatFindings, videoFindingText } = await import('../src/build/model.js');
+  const size = 192 * 120;
+  const blank = () => {
+    const frame = new Uint8Array(size).fill(255);
+    frame.fill(90, 0, 40); // a spinner
+    return frame;
+  };
+  let seed = 0;
+  const busy = () => {
+    const frame = new Uint8Array(size).fill(255);
+    seed += 1;
+    frame.fill(20, seed * 500, seed * 500 + 3000);
+    return frame;
+  };
+  const fixed = new Uint8Array(size).fill(255);
+  fixed.fill(20, 0, 3000);
+  const frames = [
+    ...Array.from({ length: 4 }, blank), // the title card's two seconds: not judged
+    ...Array.from({ length: 12 }, blank), // six seconds of nothing
+    ...Array.from({ length: 6 }, busy),
+    ...Array.from({ length: 14 }, () => fixed), // seven seconds of the same picture
+    ...Array.from({ length: 4 }, busy),
+    ...Array.from({ length: 4 }, blank), // two seconds: too short to say
+  ];
+  assert.deepEqual(quietStretches(frames, { fps: 2, from: 2 }), [
+    { kind: 'blank', start: 2, seconds: 6 },
+    { kind: 'still', start: 11.5, seconds: 6.5 },
+  ]);
+  assert.deepEqual(quietStretches([], { fps: 2 }), []);
+
+  const text = videoFindingText({ kind: 'blank', seconds: 6.2, at: 4, file: 'flow.mp4', number: 1, step: 'Given I am on the page', before: false });
+  assert.equal(text, 'Video: 6 s with nothing on screen at 0:04 of flow.mp4 (scenario 1, during "Given I am on the page")');
+  const built = model();
+  built.findings.video.push({ kind: 'still', seconds: 7, at: 65, file: 'flow.mp4', number: 2, step: 'When I pay', before: false });
+  assert.match(formatFindings(built), /Video: 7 s where nothing changes at 1:05 of flow\.mp4 \(scenario 2, during "When I pay"\)/);
+});
+
+test('a run is told which addresses do not answer before it starts', async () => {
+  const { neededAddresses, unanswered } = await import('../src/doctor.js');
+  const base = { baseURL: 'http://localhost:3000', webServer: null, servers: ['http://localhost:4000'] };
+  // Nothing starts the prototype, so it has to be up, along with what it needs.
+  assert.deepEqual(neededAddresses(base), ['http://localhost:3000', 'http://localhost:4000']);
+  // A server the run starts itself is not asked for.
+  assert.deepEqual(neededAddresses({ ...base, webServer: { command: 'npm start' } }), ['http://localhost:4000']);
+  assert.deepEqual(neededAddresses({ ...base, webServer: [{ command: 'a' }, { command: 'b', url: 'http://localhost:4000' }] }), []);
+  assert.deepEqual(await unanswered(base, { check: async (address) => address.endsWith('3000') }), ['http://localhost:4000']);
+});
+
+test('a downloaded file: text is read, and only its first lines are shown', async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { fileExcerpt, fileText } = await import('../src/index.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'specsheet-file-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'a.txt'), '﻿Name\tState\r\nA\tactive\r\n');
+    fs.writeFileSync(path.join(dir, 'b.bin'), Buffer.from([1, 0, 2]));
+    assert.equal(fileText(path.join(dir, 'a.txt')), 'Name\tState\r\nA\tactive\r\n');
+    assert.equal(fileText(path.join(dir, 'b.bin')), null);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  assert.deepEqual(fileExcerpt('a\r\nb\nc\n', 2), { text: 'a\nb', more: 1 });
+  assert.equal(fileExcerpt('x'.repeat(200)).text.length, 160);
 });

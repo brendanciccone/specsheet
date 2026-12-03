@@ -57,7 +57,8 @@ flow(
 **`scenario(title, options, body)`** is one Gherkin scenario.
 
 - `covers` lists the ids of the requirements this scenario proves.
-- The body receives `{ page, step, context, request }`. `page` is a normal Playwright page.
+- The body receives `{ page, step, download, context, request }`. `page` is a normal
+  Playwright page. `download` is for a file the prototype saves: see "Downloads".
 
 **`step(title, options, body)`** is one Gherkin line.
 
@@ -69,6 +70,10 @@ flow(
   `decision` is the question, `answer` is how this scenario answers it. See "Decisions".
 - `capture` is `'page'` (the default, the whole page), `'viewport'` (only what is
   visible, for dialogs, menus and toasts) or `'none'`.
+- `attach: false` keeps the step's screenshot on the handoff page and out of the files
+  for the ticket. Use it for a screenshot that repeats one already there, such as a menu
+  seen again after an action. A state is left out only when every step that shows it
+  says so.
 
 ## Rules
 
@@ -107,6 +112,36 @@ the handoff is built from it.
    with nothing pressed, and proves nothing about how the user gets there. Keep it only
    for a page a user really does open by its address, such as a link from an email, and
    word the title that way. `specsheet check` notes every later step that does it.
+
+## Downloads
+
+When the prototype saves a file, use `download`. It runs the action that starts the
+download, waits for the file and saves it for the run. Never write your own code to save
+a file or open it in the browser.
+
+```js
+scenario('Projects are exported', { covers: ['R5'] }, async ({ page, step, download }) => {
+  let file;
+  // ...
+  await step('When I export my projects', { screen: 'projects', state: 'ready' }, async () => {
+    file = await download(() => page.getByRole('button', { name: 'Export' }).click());
+  });
+
+  await step('Then the file lists every project', { screen: 'projects', state: 'exported-file' }, async () => {
+    await file.show();
+    expect(file.name).toBe('projects.txt');
+    expect(file.text).toContain('Project A');
+  });
+});
+```
+
+- `file.name` is the name the page gave the file, `file.text` its contents, and
+  `file.path` where it was saved. `file.text` is `null` for a file that is not text.
+- `file.show()` puts the file's name and its first 30 lines on screen, over the page, at
+  a size that can be read in the screenshot and the video. It stays until the end of the
+  step, so call it in the "Then" step that checks the file. `file.show({ lines: 60 })`
+  shows more.
+- A check on `file.text` or `file.name` counts as the step's check.
 
 ## Decisions
 

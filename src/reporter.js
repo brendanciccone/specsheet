@@ -108,6 +108,8 @@ export default class SpecsheetReporter {
       startedAt: this.startedAt,
       finishedAt: new Date().toISOString(),
       status: result.status,
+      // A fast run has no pauses and no captions, so its videos are not the ones handed off.
+      fast: process.env.SPECSHEET_PACE === '0',
       errors: this.errors ?? [],
       scenarios: this.scenarios.map(({ key, ...rest }) => rest),
     };

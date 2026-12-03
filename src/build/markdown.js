@@ -3,7 +3,7 @@
 
 import { sourceLabel } from '../config.js';
 import { clock, escapeMarkdown, formatBytes, plural } from '../util.js';
-import { featureText, sharedStart, stepLines, uniqueScenarios } from './gherkin.js';
+import { featureText, scenarioText, sharedStart, stepLines, uniqueScenarios } from './gherkin.js';
 
 const REQUIREMENT_STATUS = { covered: 'Covered', failing: 'Failing', 'not-covered': 'Not covered' };
 const SOURCE = { stated: 'Stated in ticket', inferred: 'Inferred from design' };
@@ -31,7 +31,7 @@ export function formatDate(iso) {
 
 export function designText(design) {
   if (!design) return 'Not stated';
-  const label = sourceLabel(design.source);
+  const label = sourceLabel(design);
   return design.rebuilt ? `${label}, rebuilt as a browser prototype` : label;
 }
 
@@ -57,20 +57,20 @@ export function summaryFacts(model) {
 export function rebuiltNote(model) {
   const design = model.meta.design;
   if (!design?.rebuilt) return null;
-  const label = sourceLabel(design.source);
+  const label = sourceLabel(design);
   return `The prototype was rebuilt from the ${label} design. ${label} is the reference for how it looks; the prototype shows how it behaves.`;
 }
 
-export function summaryMarkdown(model) {
-  const lines = summaryFacts(model).map(([label, value, link]) =>
-    link ? `- ${label}: [${value}](${link})` : `- ${label}: ${value}`,
-  );
+export function summaryMarkdown(model, { ticketLink = true } = {}) {
+  const lines = summaryFacts(model)
+    .filter(([label]) => ticketLink || label !== 'Ticket')
+    .map(([label, value, link]) => (link ? `- ${label}: [${value}](${link})` : `- ${label}: ${value}`));
   const note = rebuiltNote(model);
   if (note) lines.push('', note);
   return lines.join('\n');
 }
 
-export function requirementsMarkdown(model) {
+export function requirementsMarkdown(model, { notes: withNotes = true } = {}) {
   if (!model.requirements.length) return 'No requirements were listed.';
   const lines = ['| ID | Requirement | From | Status | Proved by |', '|---|---|---|---|---|'];
   for (const item of model.requirements) {
@@ -80,9 +80,27 @@ export function requirementsMarkdown(model) {
     );
   }
   // What was decided where the ticket and the design did not say.
-  const notes = model.requirements.filter((item) => item.note);
+  const notes = withNotes ? model.requirements.filter((item) => item.note) : [];
   if (notes.length) lines.push('', 'Notes:', ...notes.map((item) => `- ${escapeMarkdown(item.id)}: ${escapeMarkdown(item.note)}`));
   return lines.join('\n');
+}
+
+/** A file's name without its folder: the name it has once it is attached to a ticket. */
+export function fileName(file) {
+  return String(file).split('/').pop();
+}
+
+/**
+ * How a scenario is referred to. "1. Name" would be read as a numbered list by Jira and
+ * lose its number, so the number comes after a word.
+ */
+export function scenarioLabel(scenario) {
+  return `Scenario ${scenario.number}: ${scenario.title}`;
+}
+
+/** Where a picture goes in the comment. Whoever posts it puts the picture in this place. */
+export function imageMarker(file, caption = '') {
+  return `[image: ${fileName(file)}]${caption ? ` ${caption}` : ''}`;
 }
 
 export function gherkinMarkdown(flow, model) {
@@ -97,7 +115,7 @@ export function checklistLines(flow) {
   if (shared.length) lines.push('Every scenario starts with:', ...shared.map((line) => `- ${line}`), '');
   for (const scenario of scenarios) {
     const ids = scenario.covers.length ? ` (${scenario.covers.join(', ')})` : '';
-    lines.push(`- [ ] **${scenario.number}. ${scenario.title}**${ids}`);
+    lines.push(`- [ ] **${scenarioLabel(scenario)}**${ids}`);
     for (const line of stepLines(scenario, shared.length)) lines.push(`  - ${line}`);
   }
   return lines;
@@ -107,9 +125,10 @@ export function checklistLines(flow) {
 export function videoChapterLines(flow) {
   const lines = [];
   for (const [index, video] of (flow.videos ?? []).entries()) {
-    lines.push(`Walkthrough video (${video.viewportLabel}): ${video.file}`);
+    // A ticket holds its attachments in one list, so a file is known there by its name alone.
+    lines.push(`Walkthrough video (${video.viewportLabel}): ${fileName(video.file)}`);
     for (const scenario of flow.scenarios) {
-      if (scenario.chapter?.index === index) lines.push(`- ${clock(scenario.chapter.start)} ${scenario.number}. ${scenario.title}`);
+      if (scenario.chapter?.index === index) lines.push(`- ${clock(scenario.chapter.start)} ${scenarioLabel(scenario)}`);
     }
   }
   return lines;
@@ -196,26 +215,104 @@ export function checklistMarkdown(model) {
   return `${lines.join('\n').trimEnd()}\n`;
 }
 
-export function filesMarkdown(files) {
-  return files.map((file) => `- ${file.path} (${formatBytes(file.bytes)}): ${file.description}`).join('\n');
+/** The list of files. `names` gives each by its name alone, as a ticket lists its attachments. */
+export function filesMarkdown(files, { names = false } = {}) {
+  return files.map((file) => `- ${names ? fileName(file.path) : file.path} (${formatBytes(file.bytes)}): ${file.description}`).join('\n');
 }
 
-/** The Jira comment as a list of sections, each a block of Markdown. */
-export function commentSections(model, files) {
-  const sections = [];
-  sections.push(`## Design handoff: ${model.meta.title}\n\n${summaryMarkdown(model)}`);
+/**
+ * The pictures of some steps, each as a line that marks its place. A picture is marked
+ * once in a comment: `seen` holds the ones already placed. `inline` holds the ones that
+ * go into the text at all.
+ */
+function imageLines(steps, inline, seen) {
+  const lines = [];
+  for (const step of steps) {
+    const file = step.shot?.outFile;
+    if (!file || !inline.has(file) || seen.has(file)) continue;
+    seen.add(file);
+    lines.push(imageMarker(file, step.title));
+  }
+  return lines;
+}
 
-  const problems = problemLines(model);
+/**
+ * The scenarios of one flow for the comment, as blocks: the video, what every scenario
+ * starts with, then each scenario with its own steps and its own pictures under them, so
+ * the words and what they show are read together.
+ */
+export function scenarioBlocks(flow, model, { format = model.meta.format, inline = new Set(), attached = null, seen = new Set() } = {}) {
+  const has = (file) => Boolean(file) && (!attached || attached.has(file));
+  const blocks = [];
+  const intro = [`### Scenarios: ${flow.name}`];
+  const chapters = (flow.videos ?? []).some((video) => has(video.file)) ? videoChapterLines(flow) : [];
+  if (chapters.length) intro.push(chapters.join('\n'));
+
+  const scenarios = uniqueScenarios(flow);
+  // The same scenario at another screen size has pictures of its own.
+  const runs = (scenario) => flow.scenarios.filter((other) => other.title === scenario.title);
+  const shared = sharedStart(scenarios);
+  if (shared.length) {
+    intro.push(
+      format === 'checklist'
+        ? ['Every scenario starts with:', ...shared.map((line) => `- ${line}`)].join('\n')
+        : '```gherkin\nBackground:\n' + shared.map((line) => `  ${line}`).join('\n') + '\n```',
+    );
+    const pictures = imageLines(runs(scenarios[0]).flatMap((run) => run.steps.slice(0, shared.length)), inline, seen);
+    if (pictures.length) intro.push(pictures.join('\n\n'));
+  }
+  blocks.push(intro.join('\n\n'));
+
+  for (const scenario of scenarios) {
+    const ids = scenario.covers.length ? ` (${scenario.covers.join(', ')})` : '';
+    const parts = [`#### ${scenarioLabel(scenario)}${format === 'checklist' ? ids : ''}`];
+    parts.push(
+      format === 'checklist'
+        ? stepLines(scenario, shared.length).map((line) => `- [ ] ${line}`).join('\n')
+        : '```gherkin\n' + scenarioText(scenario, '', shared.length) + '\n```',
+    );
+    const videos = runs(scenario).filter((run) => has(run.videoFile));
+    if (videos.length) parts.push(videos.map((run) => `Video (${run.viewportLabel}): ${fileName(run.videoFile)}`).join('\n'));
+    const pictures = imageLines(runs(scenario).flatMap((run) => run.steps.slice(shared.length)), inline, seen);
+    if (pictures.length) parts.push(pictures.join('\n\n'));
+    blocks.push(parts.join('\n\n'));
+  }
+  return blocks;
+}
+
+/**
+ * The Jira comment as a list of sections, each a block of Markdown.
+ * `files` are the files that go to the ticket with it. `omit` names the sections to leave
+ * out. `images` says where the pictures go: "inline" marks each one's place in the text,
+ * "attached" names them in the list of files, "both" does both.
+ */
+export function commentSections(model, files = [], { omit = [], images = 'attached' } = {}) {
+  const left = new Set(omit);
+  const attached = new Set(files.map((file) => file.path));
+  const pictures = files.filter((file) => file.kind === 'screenshot' || (file.kind === 'flow' && file.path.endsWith('.png')));
+  const inline = new Set(images === 'attached' ? [] : pictures.map((file) => file.path));
+  const listed = images === 'inline' ? files.filter((file) => !inline.has(file.path)) : files;
+
+  const sections = [];
+  sections.push(`## Design handoff: ${model.meta.title}\n\n${summaryMarkdown(model, { ticketLink: !left.has('ticketLink') })}`);
+
+  const problems = left.has('findings') ? [] : problemLines(model);
   if (problems.length) sections.push(`### To be aware of\n\n${problems.map((line) => `- ${line}`).join('\n')}`);
 
-  sections.push(`### Requirements\n\n${requirementsMarkdown(model)}`);
-  for (const flow of model.flows) {
-    sections.push(`### Scenarios: ${flow.name}\n\n${scenariosMarkdown(flow, model)}`);
+  if (!left.has('requirements')) sections.push(`### Requirements\n\n${requirementsMarkdown(model, { notes: !left.has('notes') })}`);
+
+  const flowImage = pictures.find((file) => file.kind === 'flow');
+  if (!left.has('flow') && flowImage && inline.has(flowImage.path)) {
+    sections.push(`### User flow\n\n${imageMarker(flowImage.path)}`);
   }
-  sections.push(`### States\n\n${statesMarkdown(model)}`);
-  if (model.assumed?.length) sections.push(`### Assumed standard behaviour\n\n${assumedMarkdown(model)}`);
-  sections.push(`### Open questions\n\n${questionsMarkdown(model)}`);
-  if (files?.length) sections.push(`### Files\n\n${filesMarkdown(files)}`);
+  if (!left.has('scenarios')) {
+    const seen = new Set();
+    for (const flow of model.flows) sections.push(...scenarioBlocks(flow, model, { inline, attached, seen }));
+  }
+  if (!left.has('states')) sections.push(`### States\n\n${statesMarkdown(model)}`);
+  if (!left.has('assumed') && model.assumed?.length) sections.push(`### Assumed standard behaviour\n\n${assumedMarkdown(model)}`);
+  if (!left.has('questions')) sections.push(`### Open questions\n\n${questionsMarkdown(model)}`);
+  if (!left.has('files') && listed.length) sections.push(`### Files\n\n${filesMarkdown(listed, { names: true })}`);
   return sections;
 }
 

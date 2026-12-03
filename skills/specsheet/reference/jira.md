@@ -10,44 +10,99 @@ Read the ticket by its key: the summary, the description, and any acceptance cri
 Use only what the ticket says for `stated` requirements. Do not read other tickets unless
 the user asks.
 
+## During setup: check what can be posted
+
+Find this out in step 2, before any work is done, not at the end. Look at what the Jira
+connection offers. Do not test it by writing to the ticket.
+
+- **Can it add a comment?** If not, the user pastes `comment.md` themselves.
+- **Can it upload a file to the ticket?** Many connections cannot, and a Jira site can
+  refuse uploads through a connection even when the user can attach files by hand.
+- **Never build an upload yourself out of a token** (rule 11): no shell command that
+  carries one, and no asking the user to paste one. Use an upload tool only when the
+  connection has one.
+
+Say what you found in the setup question and offer the fallback then: "This connection
+can post the comment but cannot upload files. I'll post the text, with a line marking
+where each picture goes, and you drag the files in. OK?" If an upload is refused later
+all the same, fall back the same way and say so.
+
+## What goes to the ticket
+
+The user decides, in the setup question. The answers are settings in
+`specsheet.config.json`, so a rebuild keeps them. Never trim `comment.md` or
+`handoff.html` by hand: the next build would undo it.
+
+- **Sections.** `omit` leaves a section out of the page and the comment. `comment.omit`
+  leaves it out of the comment only.
+- **Open questions and "To be aware of" stay out of the ticket by default.** They are on
+  the handoff page for the user, who decides what to raise and with whom. Put them in
+  the ticket only when the user asks: take them out of `comment.omit`.
+- **Pictures.** `comment.images` is `inline` (the default), `attached` or `both`.
+- **Files.** `comment.attach` lists what goes with the comment: `page`, `flow`,
+  `screenshots`, `videos`, `features`.
+
+After changing a setting, `npx specsheet build handoff/<TICKET-KEY>` remakes the comment
+and the page in a few seconds, with no new run.
+
 ## Before posting: the preview
 
 Read two files in `handoff/<TICKET-KEY>/out/`:
 
 - `comment.md` is the text to post. If the text does not fit in one Jira comment
   (32,767 characters), there will also be `comment-2.md` and so on.
-- `manifest.json` lists every file to attach, with its size.
+- `manifest.json` lists every file that goes to the ticket, with its size, and marks the
+  pictures that have a place in the comment (`inline`).
 
-Show the user a preview and wait for a yes:
+Show the user the comment exactly as it will be posted, word for word, the first time
+and every time it changes. Do not summarise it. A line such as
+`[image: 03-help-contact--sent.desktop.png]` marks where a picture goes: leave those
+lines in. Put the list of files beside it, and wait for a yes:
 
 ```
-Ready to post to HELP-12.
+Ready to post to HELP-12. This is the comment, word for word:
 
-Comment: 2,862 characters. Summary, 4 requirements, 3 scenarios in Gherkin, 5 states,
-1 open question.
+  ## Design handoff: Add a contact form to the Help page
+  ...
+  #### Scenario 1: Message is sent
+  ...
+  [image: 03-help-contact--sent.desktop.png] Then I see a confirmation that my message was sent
+  ...
 
-Files to attach (1.2 MB in total):
-  handoff.html                      809 KB
-  flow.png                          189 KB
-  4 screenshots                     275 KB
-  1 video                           343 KB
-  features/contact-form.feature     634 B
+Files (1.2 MB in total):
+  In the comment, where marked:
+    flow.png                          189 KB
+    4 screenshots                     275 KB
+  Attached:
+    handoff.html                      809 KB
+    contact-form.desktop.mp4          343 KB
+    contact-form.feature              634 B
 
 Post this to HELP-12?
 ```
 
-Show the full comment text if the user asks to see it. Ask every time, including when
-you are updating an earlier post.
+In a tool with a canvas or another place to review things, such as Onlook, put the same
+text there as well, so the user can read it at full width.
+
+Ask every time, including when you are updating an earlier post. If the user wants a
+section gone or a picture left out, change the setting or the step's `attach` and build
+again, then show the new text.
 
 ## Posting
 
 1. **Post the text as a comment.** Never edit the ticket's description: it is the PM's
    text, and editing it through a connection can strip images embedded in it.
-2. **Upload the files as attachments,** if the connection has an upload tool.
-3. **If this handoff was posted before, edit that comment** instead of adding a new one,
+2. **Upload the files,** if the connection has an upload tool. A file is known on the
+   ticket by its name alone, which is how the comment names it.
+3. **Put each picture where its line marks it,** if the connection can place an uploaded
+   file inside a comment: upload first, then post the comment with the picture in place
+   of its `[image: ...]` line, keeping the words after it as the caption. If it cannot,
+   post the lines as they are. They then tell the reader which attached file belongs
+   there, and the user can drag each picture to its line.
+4. **If this handoff was posted before, edit that comment** instead of adding a new one,
    so the ticket does not fill with copies. Find it by its first line, which starts with
    "Design handoff:".
-4. **Change nothing else.** Do not move the ticket to another status, reassign it, or
+5. **Change nothing else.** Do not move the ticket to another status, reassign it, or
    edit its fields.
 
 Then tell the user what was posted, with the ticket link.
@@ -56,19 +111,21 @@ Then tell the user what was posted, with the ticket link.
 
 Say plainly what was not posted and why, and leave the rest for the user to do by hand:
 
-- **No upload tool, or an upload fails.** Post the comment, then give the user the
-  folder path so they can drag the files in.
+- **No upload tool, or an upload is refused.** Post the comment with its `[image: ...]`
+  lines, then give the user the full path of the `out/` folder and the list of files, so
+  they can drag them in.
 - **A file is over the site's attachment limit.** Jira Cloud allows 1 GB per file by
   default, self-hosted Jira often 10 MB, and an admin can set either lower. Skip that
   file and name it.
-- **Writing is not allowed.** Give the user `comment.md` to paste and the folder to
-  attach.
+- **Writing is not allowed.** Give the user the full path of `comment.md` to paste and
+  of the folder to attach.
 
 ## Not yet confirmed
 
 These have not been tested on a real ticket. Try them, and fall back as above if they
 fail:
 
-- Whether an uploaded screenshot can be placed inline in the comment. If it cannot, the
-  comment's file list names each screenshot, and the handoff page has them in context.
+- Placing an uploaded picture inside a comment through a connection. Which form the
+  connection wants (its own document format, or Jira's `!name.png!` markup) depends on
+  the connection.
 - Whether the connection accepts video files of the size a run produces.

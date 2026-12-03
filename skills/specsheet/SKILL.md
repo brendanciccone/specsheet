@@ -14,8 +14,11 @@ handoff files. No model is involved in a run.
 
 1. **Never open a screenshot or a video of a run.** You work from text: the code, the
    ticket and the program's output. This keeps token use low, and the program's text
-   output tells you everything you need. The one exception is checking a prototype you
-   rebuilt against its design, once per frame, before the run.
+   output tells you everything you need, including a stretch of a video with nothing on
+   screen. The one exception is checking a prototype you rebuilt against its design,
+   once per frame, before the run. Looking at the result is the user's part: after every
+   full run, give them the full paths the program prints, so they can open the page and
+   the videos themselves.
 2. **A rebuilt prototype matches the design exactly.** The same logos, icons, text,
    sizes and type as the frames, with nothing reworded, cut short, swapped or left out.
    Check it against each frame yourself before the user reviews it. A prototype that is
@@ -55,7 +58,7 @@ handoff files. No model is involved in a run.
 The skill is the only thing the user installs. You set up the rest, in the project that
 holds the design, before step 1.
 
-This skill needs Specsheet 0.4.0 or later.
+This skill needs Specsheet 0.5.0 or later.
 
 1. Run `npx --no specsheet version`. Write it exactly so: `npx` keeps `--version` for
    itself and prints its own.
@@ -109,12 +112,24 @@ You need a ticket and a design. Ask for whichever is missing.
 
 First run `npx specsheet doctor handoff/<TICKET-KEY>`. It says whether this handoff's
 browser starts, whether videos can be recorded, and whether `ffmpeg` is installed, which
-is what joins a flow's scenarios into one walkthrough video.
+is what joins a flow's scenarios into one walkthrough video. It also says whether the
+prototype's address answers.
+
+If the ticket is in Jira, look at what the Jira connection can do: post a comment, and
+upload files. See "During setup: check what can be posted" in
+[reference/jira.md](reference/jira.md).
 
 Then ask once, in one message, with the likely answers filled in:
 
 > This ticket's design is desktop, 1440 × 900. Mock data. Gherkin in the ticket. One
-> walkthrough video for the flow. Confirm or change?
+> walkthrough video for the flow.
+> The prototype runs at http://localhost:3000 and you start it. It needs nothing else.
+> For the ticket: every section except open questions and "To be aware of", which stay
+> on the handoff page for you. Pictures in the comment, under the scenario each belongs
+> to. Attached: the handoff page, the video and the feature file.
+> The Jira connection can post the comment but not upload files, so I'll post the text
+> and you drag the files in.
+> Confirm or change?
 
 - **Screen size** comes from this ticket's design: frame sizes in Figma, Paper or Claude
   Design, or clues in the code and ticket for Claude Code. If the design has both
@@ -136,6 +151,17 @@ Then ask once, in one message, with the likely answers filled in:
   to), or carry on with one video per scenario. Never install it without a yes. It is
   not a blocker: installing it later and running `build` gives the walkthrough without
   running the scenarios again.
+
+- **Where the prototype runs.** Every server it needs, where each one runs and who
+  starts it. A prototype started by the user or by another tool is normal:
+  `webServer` stays `null`, and any other address it needs goes in `servers`. See "A
+  prototype that runs somewhere else" in
+  [reference/starting-points.md](reference/starting-points.md).
+- **What goes to the ticket.** Which sections, whether the pictures sit in the comment
+  or are attached, which files go with it, and whether open questions go in. The
+  defaults are the ones in the message above. See "What goes to the ticket" in
+  [reference/jira.md](reference/jira.md) for the settings. Ask this once, here, and not
+  again at the end.
 
 Write the answers to `specsheet.config.json`.
 
@@ -247,6 +273,7 @@ the user:
 | Unverified "Then" step | The step has no check, so nothing was proven | Add a check for what the step claims |
 | State never reached | A state was declared and no step lands on it | If neither the ticket nor a frame calls for it, take it out of `states`. Otherwise ask the user: design it, mark it not applicable with a reason, or leave it flagged. The handoff already reports a flagged state, so it needs no open question as well |
 | Requirement not proven | No passing scenario covers it | Add a scenario, or ask the user whether it is out of scope |
+| Video: nothing on screen, or nothing changes | A full run only. For some seconds the viewer has nothing to watch, in the step it names | Find what the step waits for. A slow page is cut by itself when the step opens it with `page.goto` and then checks something on it, so add that check. A wait in the scenario for no reason comes out. If the prototype really is that slow there, tell the user |
 
 Run again until the only findings left are ones the user chose to leave flagged.
 
@@ -288,13 +315,19 @@ it names the ones that do not end in a question mark or have no `who` or no `def
 Put those right, then show the user the list. A question the user answers on the spot
 comes off it: the answer goes into the requirement or its `note`.
 
+The questions are for the user. They appear on the handoff page and stay out of the
+ticket, unless the user asked for them there in step 2 or asks now. The user decides
+which to raise, and with whom.
+
 ### 10. Final run
 
 ```bash
 npx specsheet run handoff/<TICKET-KEY>
 ```
 
-Without `--fast`, the videos are paced and captioned so a person can follow them.
+Without `--fast`, the videos are paced and captioned so a person can follow them. Only
+this run looks at the videos, so read its findings for a `Video:` line and handle it as
+in step 8.
 
 ### 11. Report, then offer to post
 
@@ -303,6 +336,11 @@ the places where the design disagrees with itself, for the designer, with what y
 in each. The
 handoff page is `handoff/<TICKET-KEY>/out/handoff.html`, and it works on its own in any
 platform.
+
+Give the user the full paths the run printed under "To look at it yourself", and ask
+them to open the page and watch the video once before anything is posted. You have not
+seen either (rule 1), and they catch what text cannot: a picture that looks wrong, a
+video that drags.
 
 In a git repository, also say which files are new: the handoff folder (git ignores its
 `out/`), the prototype if you built one, and the dev dependency in `package.json`. Leave

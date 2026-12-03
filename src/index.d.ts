@@ -21,7 +21,30 @@ export interface StepMeta {
    * "none" takes no screenshot.
    */
   capture?: 'page' | 'viewport' | 'none';
+  /**
+   * false keeps this step's screenshot on the handoff page and out of the files that go
+   * to the ticket, for a screenshot that repeats one already there.
+   */
+  attach?: boolean;
 }
+
+export interface DownloadedFile {
+  /** The name the page gave the file. */
+  name: string;
+  /** Where the file was saved for this run. */
+  path: string;
+  bytes: number;
+  /** The file's text, or null when it is not a text file. */
+  text: string | null;
+  /**
+   * Put the file's contents on screen, over the page, until the end of the step, so the
+   * step's screenshot and the video show them. `lines` is how many to show (30).
+   */
+  show(options?: { lines?: number }): Promise<void>;
+}
+
+/** Run the action that starts a download, wait for the file and save it. */
+export type Download = (action: () => Promise<unknown> | unknown, options?: { timeout?: number }) => Promise<DownloadedFile>;
 
 export type Step = {
   (title: string, meta: StepMeta, body: () => Promise<void> | void): Promise<void>;
@@ -31,6 +54,7 @@ export type Step = {
 export interface ScenarioArgs {
   page: Page;
   step: Step;
+  download: Download;
   context: BrowserContext;
   request: APIRequestContext;
   testInfo: TestInfo;
