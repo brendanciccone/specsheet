@@ -21,7 +21,7 @@ quarantine versions under 48 hours old at install time. Install it once with the
 in [its README's Installation section](https://github.com/AikidoSec/safe-chain#installation),
 then restart your terminal.
 
-The repo has its own gate as well: `.npmrc` sets `min-release-age=7`, so npm 11.10 or later refuses any version under 7 days old whenever it resolves dependencies (installing, adding or updating a package). `npm ci` installs the existing lockfile without checking ages again, and Renovate waits the same 7 days before proposing an update.
+The repo has its own gate as well: `.npmrc` sets `min-release-age=7`, so npm 11.10 or later refuses any version under 7 days old whenever it resolves dependencies (installing, adding or updating a package). `npm ci` installs the existing lockfile without checking ages again, and Dependabot waits the same 7 days before proposing a version update. Its security updates skip the cooldown, so a fix younger than 7 days still needs the owner's OK.
 
 ## Scripts
 

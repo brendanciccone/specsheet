@@ -1,0 +1,30 @@
+# Dependabot version updates. Grouped minor and patch updates merge
+# themselves through .github/workflows/dependabot-auto-merge.yml; everything
+# else waits for the owner.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+      timezone: America/New_York
+    # Wait 7 days after a release, like min-release-age in .npmrc.
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 10
+    # Raise the range in package.json along with the lockfile.
+    versioning-strategy: increase
+    groups:
+      minor-and-patch:
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+      timezone: America/New_York
+    cooldown:
+      default-days: 7
+    groups:
+      minor-and-patch:
+        update-types: ["minor", "patch"]

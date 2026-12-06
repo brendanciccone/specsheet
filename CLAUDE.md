@@ -21,4 +21,4 @@ Setup, scripts and the release process: @CONTRIBUTING.md
 ## Owner decisions and settled facts
 
 - `engines` names only Node (`>=22`): Node 18 and 20 are end of life. npm checks it against every user's install.
-- Runtime `dependencies` keep version ranges, since users install them; Renovate pins only dev dependencies.
+- Runtime `dependencies` keep version ranges, since users install them; Dependabot raises a range without pinning it.
