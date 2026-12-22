@@ -10,19 +10,23 @@ const stateKey = (screen, state) => `${screen}/${state ?? ''}`;
  * followed there by title, not by count: a step inside an `if` can be in the source and not in
  * the run. One whose title is not there in those words counts as the next step.
  */
-function neverRan(source, steps) {
+function neverRan(source, steps, passed) {
   const titles = source.map((item) => item.title.trim());
+  const ran = steps.map((step) => step.title);
+  let found = 0;
   let next = 0;
-  for (const { title } of steps) {
-    const at = titles.indexOf(title, next);
-    if (at < 0 && titles.includes(title)) {
-      // The run goes back, as in a loop or a function. Then the count has to do.
-      const ran = new Set(steps.map((step) => step.title));
-      return source.slice(steps.length).filter((item) => !ran.has(item.title.trim()));
-    }
-    next = Math.max(next, at) + 1;
+  for (const title of ran) {
+    const ahead = titles.indexOf(title, found);
+    // One that stands further back is from a loop or a function. The run goes on from there.
+    const at = ahead < 0 ? titles.indexOf(title) : ahead;
+    if (at < 0) next += 1;
+    else found = next = at + 1;
   }
-  return source.slice(next);
+  // A scenario that passed lists no more than its number of steps leaves over.
+  if (passed) next = Math.max(next, ran.length);
+  // The same words twice are two steps. One that ran as often as it is written so far has run.
+  const times = (list, title) => list.filter((item) => item === title).length;
+  return source.filter((_, index) => index >= next && times(titles.slice(0, index + 1), titles[index]) > times(ran, titles[index]));
 }
 
 function buildScenario(raw, staticScenario) {
@@ -31,7 +35,7 @@ function buildScenario(raw, staticScenario) {
   // A failed step stops the scenario. Add the steps that never ran, from the source text. A
   // scenario that passed can have some too: at its end, or all of them, for another screen size.
   if (staticScenario) {
-    for (const missing of neverRan(staticScenario.steps, steps)) {
+    for (const missing of neverRan(staticScenario.steps, steps, raw.status === 'passed')) {
       steps.push({
         index: steps.length,
         title: missing.title,

@@ -223,7 +223,7 @@ test('a scenario that fails between its steps is reported with its reason, every
   assert.match(commentSections(model, []).join('\n'), /- "Message is sent" fails outside its steps\./);
 });
 
-test('a scenario that was skipped is not said to have gone wrong', () => {
+test('a scenario that was skipped is not listed as failed outside its steps', () => {
   for (const steps of [[], [done('Given I am on the page')]]) {
     const model = run({ status: 'skipped', steps });
     assert.equal(model.passed, false);

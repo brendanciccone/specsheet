@@ -150,8 +150,18 @@ test('the steps listed as not run are those after the last one that ran', () => 
   // A title put together while it runs is not in the source in those words. It counts as the next step there.
   assert.deepEqual(neverRan([open, menu, 'And I choose card 2'], 'failed', [open, menu, 'And I choose card ${number}', see]), [see]);
   assert.deepEqual(neverRan([open, 'And I choose card 2', see], 'failed', [open, menu, choose, 'And I choose card ${number}', see, close]), [close]);
+  // One from a function above the flow is not there at all, and one from a function below stands
+  // last. The steps after it are found in their place all the same, also when they come twice.
+  const twice = [choose, see, menu, close, choose, see];
+  assert.deepEqual(neverRan([open, choose, see], 'failed', twice), [menu, close, choose, see]);
+  assert.deepEqual(neverRan([open, choose, see], 'failed', [...twice, open]), [menu, close, choose, see]);
+  // A loop goes round, and what comes after it is still to come.
+  assert.deepEqual(neverRan([open, choose, choose, choose], 'failed', [open, choose, see, close]), [see, close]);
+  // One that passed lists no more than its number of steps leaves over.
+  assert.deepEqual(neverRan([open, menu, choose], 'passed', [menu, choose, close]), []);
   // A step from a function can stand before one that ran earlier. What ran is not listed again.
   assert.deepEqual(neverRan([open, see], 'failed', [see, open, menu, choose]), [menu, choose]);
+  assert.deepEqual(neverRan([choose, open], 'failed', [open, menu, choose, choose]), [menu, choose]);
   assert.deepEqual(neverRan([open, menu, choose, see], 'passed', [menu, choose, close, see, open]), []);
 });
 

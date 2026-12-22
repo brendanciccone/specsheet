@@ -118,9 +118,10 @@ In a tool with a canvas or another place to review things, such as Onlook, put t
 text there as well, so the user can read it at full width.
 
 Ask every time, including when you are updating an earlier post. If the user wants a
-section gone, change the setting and build again. To leave a picture out, set the step's
-`attach` and repeat the final run: a build uses the last one. The page and the videos still
-show that screen, so say that. Then show the new text.
+section gone, change the setting and build again. To leave a picture out, set `attach` to
+`false` on every step that shows it and repeat the final run: a build uses the last one.
+The page still shows that screen, and so do the videos if there are any, so say that. Then
+show the new text.
 
 ## Posting
 
