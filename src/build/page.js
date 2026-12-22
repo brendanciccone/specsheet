@@ -9,6 +9,7 @@ import {
   ASSUMED_INTRO,
   assumedMarkdown,
   commentSections,
+  fileLines,
   fileName,
   problemLines,
   questionDetails,
@@ -1054,10 +1055,18 @@ export function renderPage(model, { flowImage, flowSvg = null, files = [], icon 
       '</section>',
   );
 
+  // Files, with no links: a page that comes from a ticket has no folder beside it.
+  const made = left.has('files') ? [] : fileLines(files);
+  if (made.length) {
+    markdown.files = `## Files\n\n${made.map((line) => `- ${line}`).join('\n')}`;
+    parts.push(`<section id="files" data-block="files">${head('Files')}<ul>${made.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul></section>`);
+  }
+
   // The copy buttons take their text from here, and anyone can read it in the file. So the
   // text of a section that is left out is not in it.
   for (const name of left) delete markdown[name];
   markdown.all = commentSections(model, files, { omit: [...left, 'files'] }).join('\n\n');
+  if (made.length) markdown.all += `\n\n#${markdown.files}`;
   const blob = JSON.stringify(markdown).replaceAll('<', '\\u003c');
   // The facts of the run, on one line.
   const line = summaryFacts(model)
@@ -1077,6 +1086,7 @@ export function renderPage(model, { flowImage, flowSvg = null, files = [], icon 
     { id: 'states', label: 'States' },
     model.assumed?.length ? { id: 'assumed', label: 'Assumed standard behaviour', short: 'Assumed' } : null,
     { id: 'questions', label: 'Open questions', short: 'Questions', count: model.openQuestions.length },
+    made.length ? { id: 'files', label: 'Files' } : null,
   ].filter((entry) => entry && !left.has(entry.id));
   const nav =
     '<nav class="toc no-copy" aria-label="Contents"><p class="toc-title">Contents</p><ul>' +

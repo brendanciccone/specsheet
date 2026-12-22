@@ -244,6 +244,15 @@ export function filesMarkdown(files) {
   return files.map((file) => `- ${fileName(file.path)} (${formatBytes(file.bytes)}): ${file.description}`).join('\n');
 }
 
+/** The files made with the page, one line each. The screenshots share one: the page shows them all. */
+export function fileLines(files) {
+  const line = (name, bytes, what) => `${name} (${formatBytes(bytes)}): ${what}`;
+  const shots = files.filter((file) => file.kind === 'screenshot');
+  const lines = files.filter((file) => file.kind !== 'screenshot').map((file) => line(file.path, file.bytes, file.description));
+  if (shots.length) lines.push(line('screens/', shots.reduce((sum, file) => sum + file.bytes, 0), plural(shots.length, 'screenshot')));
+  return lines;
+}
+
 /**
  * The pictures of some steps, each as a line that marks its place. Every step comes with its
  * screen size and its line in the scenario's text, counted from 1, or 0 when it has none. The
@@ -343,7 +352,7 @@ export function scenarioBlocks(flow, model, { format = model.meta.format, marker
  * The Jira comment as a list of sections, each a block of Markdown.
  * `files` are the files that go to the ticket with it. `omit` names the sections to leave
  * out. `images` says where the pictures and videos go: "inline" marks each one's place in
- * the text, "attached" names them in the list of files, "both" does both.
+ * the text, "attached" names them in a list of files at the end, "both" does both.
  */
 export function commentSections(model, files = [], { omit = [], images = 'attached' } = {}) {
   const left = new Set(omit);
@@ -368,9 +377,8 @@ export function commentSections(model, files = [], { omit = [], images = 'attach
   if (!left.has('states')) sections.push(`### States\n\n${statesMarkdown(model)}`);
   if (!left.has('assumed') && model.assumed?.length) sections.push(`### Assumed standard behaviour\n\n${assumedMarkdown(model)}`);
   if (!left.has('questions')) sections.push(`### Open questions\n\n${questionsMarkdown(model)}`);
-  // What has its place in the text is not listed again.
-  const listed = images === 'inline' ? files.filter((file) => !isPicture(file) && !hasPlace(file, sections)) : files;
-  if (!left.has('files') && listed.length) sections.push(`### Files\n\n${filesMarkdown(listed)}`);
+  // With everything in its place, there is no list: the ticket shows what is attached to it.
+  if (!left.has('files') && images !== 'inline' && files.length) sections.push(`### Files\n\n${filesMarkdown(files)}`);
   return sections;
 }
 

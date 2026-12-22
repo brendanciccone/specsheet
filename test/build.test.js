@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { featureText, gherkinLine } from '../src/build/gherkin.js';
 import { buildGraph, layoutGraph, renderFlowSvg, textWidth } from '../src/build/graph.js';
-import { commentSections, splitComment } from '../src/build/markdown.js';
+import { commentSections, fileLines, splitComment } from '../src/build/markdown.js';
 import { buildModel, formatFindings } from '../src/build/model.js';
 import { keywordOf, resolveKeywords, stripKeyword } from '../src/util.js';
 
@@ -714,8 +714,9 @@ test('the comment puts each scenario under its own heading, with its pictures un
   const block = '```gherkin\nGiven I am on the payment step\nWhen I pay with a valid card\nThen I see my order confirmation\n```';
   assert.ok(inline.includes(`#### Scenario 1: Payment succeeds (R1)\n\n${block}\n\n[image: 01-ready.png] Step 1\n\n[image: 02-done.png] Step 3\n`), inline);
   assert.equal(inline.split('[image: 02-done.png]').length, 2, 'a picture is placed once');
-  // Pictures in the text are not listed again, and a file is named as the ticket will name it.
-  assert.match(inline, /### Files\n\n- handoff\.html \(10 B\): The page$/);
+  // The ticket lists its own attachments, so the comment does not. The page does, with the screenshots on one line.
+  assert.doesNotMatch(inline, /### Files|handoff\.html/);
+  assert.deepEqual(fileLines(files), ['handoff.html (10 B): The page', 'flow.png (10 B): User flow', 'screens/ (20 B): 2 screenshots']);
 
   const attached = commentSections(built, files).join('\n\n');
   assert.doesNotMatch(attached, /\[image: /);
@@ -861,7 +862,7 @@ test('a video has its place in the comment as well, and is then not listed again
 
   const walkthrough = comment('flow', 'inline');
   assert.match(walkthrough, /### Scenarios: Checkout\n\nWalkthrough video \(Desktop, 1440 × 900\):\n\n\[video: checkout\.desktop\.mp4\]\n\n- 0:00 Scenario 1: Payment succeeds\n- 0:20 Scenario 2/);
-  assert.match(walkthrough, /### Files\n\n- handoff\.html \(10 B\): The page$/);
+  assert.doesNotMatch(walkthrough, /### Files/);
   assert.match(comment('scenario', 'inline'), /```\n\n\[video: paid\.desktop\.webm\]\n/);
 
   // Files that are only attached are named, as before.
@@ -891,10 +892,8 @@ test('a file has its place on a line of its own, not where a text happens to nam
   };
   assert.equal(hasPlace(file, sections({ images: 'inline' })), true);
   assert.equal(hasPlace(file, sections({ images: 'attached' })), false);
-  // With the scenarios left out it has no place either, so it is in the list of files.
-  const short = sections({ images: 'inline', omit: ['scenarios'] });
-  assert.equal(hasPlace(file, short), false);
-  assert.match(short.at(-1), /^### Files\n\n- checkout\.desktop\.mp4 /);
+  // With the scenarios left out it has no place either.
+  assert.equal(hasPlace(file, sections({ images: 'inline', omit: ['scenarios'] })), false);
 });
 
 test('sections named in "omit" are left out of the comment and the page', async () => {

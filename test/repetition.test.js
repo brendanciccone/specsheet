@@ -170,7 +170,7 @@ test('a screen and state that several flows show has one picture, and all of the
   }
 });
 
-test('the page writes the scenarios out once and lists no files, whatever the ticket text is', async () => {
+test('the page writes the scenarios out once, and names the files made with it', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'specsheet-once-'));
   try {
     const out = path.join(dir, 'out');
@@ -190,14 +190,20 @@ test('the page writes the scenarios out once and lists no files, whatever the ti
         ],
       }),
     );
-    // "checklist" and "files" were sections of the page. A config that leaves them out still works.
+    // "checklist" was a section of the page. A config that leaves it out still works.
     for (const setting of [{ format: 'gherkin' }, { format: 'checklist' }, { omit: ['checklist', 'files'] }]) {
       fs.writeFileSync(path.join(dir, 'specsheet.config.json'), JSON.stringify({ title: 'Contact form', viewports: [viewport], videos: 'none', ...setting }));
       await build(dir, { png: false });
       const page = fs.readFileSync(path.join(out, 'handoff.html'), 'utf8');
       const shown = page.replace(/<script[\s\S]*?<\/script>/g, '');
       assert.equal(shown.split('I see a thank-you note').length, 2, JSON.stringify(setting));
-      assert.doesNotMatch(page, /id="(checklist|files)"|href="#(checklist|files)"|### Files/);
+      assert.doesNotMatch(page, /id="checklist"|href="#checklist"/);
+      if (setting.omit) assert.doesNotMatch(page, /id="files"|href="#files"|# Files/);
+      else {
+        assert.match(shown, /<a href="#files">[\s\S]*<section id="files"[\s\S]*<li>features\/contact\.feature \(\d+ B\): Gherkin for[^<]*<\/li><li>checklist\.md /);
+        assert.equal(page.split('# Files\\n\\n- features/contact.feature').length, 3, 'in the text to copy, of the section and of the whole page');
+      }
+      assert.doesNotMatch(fs.readFileSync(path.join(out, 'comment.md'), 'utf8'), /Files/);
       assert.doesNotMatch(shown, /href="(?!#)[^"]*\.(md|feature|svg|png|html)"/, 'no link to a file that may not be beside the page');
       assert.match(fs.readFileSync(path.join(out, 'checklist.md'), 'utf8'), /I see a thank-you note/);
     }
