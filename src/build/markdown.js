@@ -1,9 +1,9 @@
-// The handoff as Markdown. The same text is used for the Jira comment and for the
-// "copy" buttons on the HTML page, so both always say the same thing.
+// The handoff as Markdown, for the Jira comment. The page takes its words from here too, so
+// both always say the same thing.
 
 import { sourceLabel } from '../config.js';
 import { clock, escapeMarkdown, formatBytes, plural } from '../util.js';
-import { featureText, sharedStart, stepLines, uniqueScenarios } from './gherkin.js';
+import { sharedStart, stepLines, uniqueScenarios } from './gherkin.js';
 
 const REQUIREMENT_STATUS = { covered: 'Covered', failing: 'Failing', 'not-covered': 'Not covered' };
 const SOURCE = { stated: 'Stated in ticket', inferred: 'Inferred from design' };
@@ -118,11 +118,6 @@ export function hasPlace(file, sections) {
   return marker !== null && sections.some((section) => section.split('\n').some((line) => line.startsWith(marker)));
 }
 
-export function gherkinMarkdown(flow, model) {
-  const text = featureText(flow, { title: model.meta.title, ticketKey: model.meta.ticket?.key });
-  return '```gherkin\n' + text.trimEnd() + '\n```';
-}
-
 export function checklistLines(flow) {
   const lines = [];
   const scenarios = uniqueScenarios(flow);
@@ -136,29 +131,19 @@ export function checklistLines(flow) {
   return lines;
 }
 
-/**
- * Each walkthrough video of a flow, and where every scenario starts in it. Empty when there
- * is none. `marker` gives the line that marks a video's place, when it has one in the text.
- */
-export function videoChapterLines(flow, marker = () => null) {
-  const lines = [];
+/** The walkthrough videos of a flow that go with the comment, and where every scenario starts in each. */
+function walkthroughs(flow, places) {
+  const blocks = [];
   for (const [index, video] of (flow.videos ?? []).entries()) {
-    const place = marker(video.file);
-    if (lines.length) lines.push('');
-    // A ticket holds its attachments in one list, so a file is known there by its name alone.
-    lines.push(`Walkthrough video (${video.viewportLabel}):${place ? '' : ` ${fileName(video.file)}`}`);
-    if (place) lines.push('', place, '');
-    for (const scenario of flow.scenarios) {
-      if (scenario.chapter?.index === index) lines.push(`- ${clock(scenario.chapter.start)} ${scenarioLabel(scenario)}`);
-    }
+    if (!places.has(video.file)) continue;
+    const chapters = flow.scenarios.filter((scenario) => scenario.chapter?.index === index);
+    blocks.push(
+      `Walkthrough video (${video.viewportLabel}):`,
+      places.get(video.file),
+      chapters.map((scenario) => `- ${clock(scenario.chapter.start)} ${scenarioLabel(scenario)}`).join('\n'),
+    );
   }
-  return lines;
-}
-
-export function scenariosMarkdown(flow, model, format = model.meta.format) {
-  const text = format === 'checklist' ? checklistLines(flow).join('\n') : gherkinMarkdown(flow, model);
-  const chapters = videoChapterLines(flow);
-  return chapters.length ? `${text}\n\n${chapters.join('\n')}` : text;
+  return blocks;
 }
 
 /** The states of each screen on one line: [screen, shown, everything else]. */
@@ -239,11 +224,6 @@ export function checklistMarkdown(model) {
   return `${lines.join('\n').trimEnd()}\n`;
 }
 
-/** The list of files, each by its name alone, as a ticket lists its attachments. */
-export function filesMarkdown(files) {
-  return files.map((file) => `- ${fileName(file.path)} (${formatBytes(file.bytes)}): ${file.description}`).join('\n');
-}
-
 /** The files made with the page, one line each. The screenshots share one: the page shows them all. */
 export function fileLines(files) {
   const line = (name, bytes, what) => `${name} (${formatBytes(bytes)}): ${what}`;
@@ -263,11 +243,11 @@ export function fileLines(files) {
  * what cannot be told from the text: which step a picture shows when it is not the last one,
  * the screen size when there is more than one, and which step failed.
  */
-function pictureLines(steps, { skip = 0, last, sizes }, marker, seen) {
+function pictureLines(steps, { skip = 0, last, sizes }, places, seen) {
   const pictures = [];
   for (const { step, size, line } of steps) {
     const file = step.shot?.outFile;
-    const place = file && !seen.has(file) ? marker(file) : null;
+    const place = seen.has(file) ? null : places.get(file);
     if (!place) continue;
     seen.add(file);
     pictures.push({ place, step, size, line });
@@ -286,15 +266,12 @@ function pictureLines(steps, { skip = 0, last, sizes }, marker, seen) {
 /**
  * The scenarios of one flow for the comment, as blocks: the video, what every scenario
  * starts with, then each scenario with its own steps and its own pictures under them, so
- * the words and what they show are read together.
+ * the words and what they show are read together. `places` has the line that marks each
+ * file's place, and `seen` the pictures that already have theirs.
  */
-export function scenarioBlocks(flow, model, { format = model.meta.format, marker = () => null, attached = null, seen = new Set() } = {}) {
-  const has = (file) => Boolean(file) && (!attached || attached.has(file));
+function scenarioBlocks(flow, format, places, seen) {
   const blocks = [];
-  const intro = [`### Scenarios: ${flow.name}`];
-  const chapters = (flow.videos ?? []).some((video) => has(video.file)) ? videoChapterLines(flow, marker) : [];
-  if (chapters.length) intro.push(chapters.join('\n'));
-
+  const intro = [`### Scenarios: ${flow.name}`, ...walkthroughs(flow, places)];
   const scenarios = uniqueScenarios(flow);
   // The same scenario at another screen size has pictures of its own.
   const runs = (scenario) => flow.scenarios.filter((other) => other.title === scenario.title);
@@ -324,7 +301,7 @@ export function scenarioBlocks(flow, model, { format = model.meta.format, marker
     const shown = sizes.flatMap((size) =>
       shared.map((_, index) => start.find((item) => item.size === size && item.line === index + 1 && item.step.shot?.outFile && !failsInSome(item))),
     );
-    const pictures = pictureLines(shown.filter(Boolean), { last: shared.length, sizes }, marker, seen);
+    const pictures = pictureLines(shown.filter(Boolean), { last: shared.length, sizes }, places, seen);
     if (pictures.length) intro.push(pictures.join('\n\n'));
   }
   blocks.push(intro.join('\n\n'));
@@ -335,13 +312,10 @@ export function scenarioBlocks(flow, model, { format = model.meta.format, marker
     const steps = stepLines(scenario, shared.length);
     const parts = [`#### ${scenarioLabel(scenario)}${ids}`];
     parts.push(format === 'checklist' ? steps.map((line) => `- [ ] ${line}`).join('\n') : '```gherkin\n' + steps.join('\n') + '\n```');
-    const videos = runs(scenario).filter((run) => has(run.videoFile));
-    for (const run of videos) {
-      const place = marker(run.videoFile);
-      parts.push(place ? `${place}${videos.length > 1 ? ` ${run.viewport.name}` : ''}` : `Video (${run.viewportLabel}): ${fileName(run.videoFile)}`);
-    }
+    const videos = runs(scenario).filter((run) => places.has(run.videoFile));
+    for (const run of videos) parts.push(`${places.get(run.videoFile)}${videos.length > 1 ? ` ${run.viewport.name}` : ''}`);
     const own = allSteps(scenario).filter((item) => !inStart(item) || failsInSome(item));
-    const pictures = pictureLines(own, { skip: shared.length, last: scenario.steps.length, sizes }, marker, seen);
+    const pictures = pictureLines(own, { skip: shared.length, last: scenario.steps.length, sizes }, places, seen);
     if (pictures.length) parts.push(pictures.join('\n\n'));
     blocks.push(parts.join('\n\n'));
   }
@@ -349,16 +323,13 @@ export function scenarioBlocks(flow, model, { format = model.meta.format, marker
 }
 
 /**
- * The Jira comment as a list of sections, each a block of Markdown.
- * `files` are the files that go to the ticket with it. `omit` names the sections to leave
- * out. `images` says where the pictures and videos go: "inline" marks each one's place in
- * the text, "attached" names them in a list of files at the end, "both" does both.
+ * The Jira comment as a list of sections, each a block of Markdown. `files` are the files that
+ * go to the ticket with it: each picture and video gets a line that marks its place. `omit`
+ * names the sections to leave out.
  */
-export function commentSections(model, files = [], { omit = [], images = 'attached' } = {}) {
+export function commentSections(model, files = [], { omit = [] } = {}) {
   const left = new Set(omit);
-  const attached = new Set(files.map((file) => file.path));
-  const places = new Map(images === 'attached' ? [] : files.map((file) => [file.path, placeMarker(file)]));
-  const marker = (file) => places.get(file) ?? null;
+  const places = new Map(files.map((file) => [file.path, placeMarker(file)]).filter(([, place]) => place));
 
   const sections = [];
   sections.push(`## Design handoff: ${model.meta.title}\n\n${summaryMarkdown(model, { ticketLink: !left.has('ticketLink') })}`);
@@ -368,17 +339,15 @@ export function commentSections(model, files = [], { omit = [], images = 'attach
 
   if (!left.has('requirements')) sections.push(`### Requirements\n\n${requirementsMarkdown(model, { notes: !left.has('notes') })}`);
 
-  const flowPlace = files.filter((file) => file.kind === 'flow').map((file) => marker(file.path)).find(Boolean);
-  if (!left.has('flow') && flowPlace) sections.push(`### User flow\n\n${flowPlace}`);
+  if (!left.has('flow') && places.has('flow.png')) sections.push(`### User flow\n\n${places.get('flow.png')}`);
   if (!left.has('scenarios')) {
     const seen = new Set();
-    for (const flow of model.flows) sections.push(...scenarioBlocks(flow, model, { marker, attached, seen }));
+    for (const flow of model.flows) sections.push(...scenarioBlocks(flow, model.meta.format, places, seen));
   }
   if (!left.has('states')) sections.push(`### States\n\n${statesMarkdown(model)}`);
   if (!left.has('assumed') && model.assumed?.length) sections.push(`### Assumed standard behaviour\n\n${assumedMarkdown(model)}`);
   if (!left.has('questions')) sections.push(`### Open questions\n\n${questionsMarkdown(model)}`);
-  // With everything in its place, there is no list: the ticket shows what is attached to it.
-  if (!left.has('files') && images !== 'inline' && files.length) sections.push(`### Files\n\n${filesMarkdown(files)}`);
+  // There is no list of files: the ticket shows what is attached to it.
   return sections;
 }
 

@@ -86,9 +86,9 @@ This skill needs Specsheet 0.5.2 or later.
    `yarn add -D` instead of `npm install --save-dev`.
 5. Run `npx specsheet doctor`. It starts the browser, records a moment of video and
    looks for `ffmpeg`, and says what to do about anything missing. On a work network the
-   browser download is often blocked. `doctor` then names a browser already on the
-   computer, and you set `"browser": "chrome"` or `"msedge"` in `specsheet.config.json`
-   once the handoff folder exists. If it says videos cannot be recorded, the user chooses:
+   browser download is often blocked. Then use one already on the computer: set
+   `"browser": "chrome"` or `"msedge"` in `specsheet.config.json` once the handoff folder
+   exists. If it says videos cannot be recorded, the user chooses:
    `npx playwright install ffmpeg`, or `"videos": "none"`.
 
 Do this once per project, except the version check: do that before every handoff, and
@@ -159,10 +159,9 @@ Then ask once, in one message, with the likely answers filled in:
   `webServer` stays `null`, and any other address it needs goes in `servers`. See "A
   prototype that runs somewhere else" in
   [reference/starting-points.md](reference/starting-points.md).
-- **What goes to the ticket.** Which sections, whether pictures and videos sit in the
-  comment or are attached, and which files go with it. The defaults are the ones in the message
-  above. See "What goes to the ticket" in [reference/jira.md](reference/jira.md) for the
-  settings. Ask this once, here, and not again at the end. Open questions are the
+- **What goes to the ticket.** Which sections, and which files go with them. The defaults
+  are the ones in the message above. See "What goes to the ticket" in
+  [reference/jira.md](reference/jira.md) for the settings. Ask this once, here, and not again at the end. Open questions are the
   exception: there are none yet, so step 11 asks about them. Until then keep `questions`
   in `comment.omit`: a list you write there replaces the default one.
 
@@ -255,11 +254,10 @@ instead of repeating it in every scenario.
 npx specsheet check handoff/<TICKET-KEY>
 ```
 
-It warns above 12 scenarios or 8 screens, and its notes say which flows and which
-requirements hold the most scenarios. On a `WARNING`, first look for scenarios that should
-not be there: standard behaviour (rule 9), and two scenarios that prove the same thing.
-Then show the warning and recommend a split along the lines its notes give. A separate
-story is a separate handoff folder. If the user wants to continue as one, do.
+It warns above 12 scenarios or 8 screens. On a `WARNING`, first look for scenarios that
+should not be there: standard behaviour (rule 9), and two scenarios that prove the same
+thing. Then show the warning and recommend a split, by flow or by group of requirements. A
+separate story is a separate handoff folder. If the user wants to continue as one, do.
 
 ### 8. Run, and handle the findings
 

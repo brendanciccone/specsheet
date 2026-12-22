@@ -64,9 +64,10 @@ async function showVideoFrame(tab) {
     const video = document.getElementById('flow-0-video-0');
     if (!video) return 'missing';
     if (video.hidden || video.error) return false;
+    video.preload = 'auto';
     video.currentTime = second;
     await new Promise((resolve) => {
-      video.addEventListener('seeked', resolve, { once: true });
+      video.addEventListener('canplaythrough', resolve, { once: true });
       setTimeout(resolve, 5000);
     });
     video.pause();
@@ -78,13 +79,14 @@ async function showVideoFrame(tab) {
   if (!shown) {
     throw new Error('The walkthrough video could not play. Install Google Chrome, which can play H.264 video, and run this again.');
   }
+  await tab.waitForTimeout(3000); // The player's loading sign takes a while to fade.
 }
 
 const panels = [
   [await view(null), 'handoff.html · Summary'],
-  [await view('section[data-block="flow"]'), 'handoff.html · User flow'],
-  [await view('section[data-block="flow-0"]', showVideoFrame), 'handoff.html · Walkthrough video'],
-  [await view('article[data-block="flow-0-scenario-1"]'), 'handoff.html · Scenarios'],
+  [await view('#flow'), 'handoff.html · User flow'],
+  [await view('#flow-0', showVideoFrame), 'handoff.html · Walkthrough video'],
+  [await view('#flow-0-scenario-1'), 'handoff.html · Scenarios'],
 ];
 
 const height = Math.round((VIEW.height * SHOWN) / VIEW.width);

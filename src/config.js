@@ -13,14 +13,6 @@ export const VIDEO_MODES = ['flow', 'scenario', 'none'];
 export const BROWSERS = ['chromium', 'chrome', 'msedge'];
 
 /**
- * Where the size check starts to recommend splitting the story. Past these, a handoff is
- * slow to read and the flow is hard to follow. It only ever recommends: nothing is blocked.
- */
-export const WARN_AT = { scenarios: 12, screens: 8, requirements: 8 };
-
-const WARN_AT_HELP = `${CONFIG_FILE}: "warnAt" takes a number, or "scenarios", "screens" and "requirements" as numbers.`;
-
-/**
  * The parts of a handoff that can be left out. "findings" is the "To be aware of" list,
  * "notes" the decisions under the requirements, and "ticketLink" the ticket line of the
  * summary.
@@ -29,9 +21,6 @@ export const SECTIONS = ['findings', 'requirements', 'notes', 'flow', 'scenarios
 
 /** Sections of earlier versions. A config that leaves one out still works. */
 const PAST_SECTIONS = ['checklist'];
-
-/** Where pictures and videos go in the ticket comment: in their place in the text, in the list of files, or both. */
-export const IMAGE_MODES = ['inline', 'attached', 'both'];
 
 /** The kinds of file that can go to the ticket with the comment, as the config names them. */
 export const ATTACH_KINDS = { page: 'page', flow: 'flow', screenshots: 'screenshot', videos: 'video', features: 'feature' };
@@ -62,12 +51,10 @@ export const DEFAULTS = {
   servers: [], // other addresses that must answer before a run, such as a mock backend
   hide: [], // CSS selectors hidden on every page, for dev-only overlays
   omit: [], // sections left out of the page and the comment. See SECTIONS
-  comment: null, // { omit, images, attach }. See commentSettings and pageOmit
+  comment: null, // { omit, attach }. See commentSettings and pageOmit
   viewports: [{ name: 'Desktop', width: 1440, height: 900 }],
   data: 'mock', // 'mock' | 'real'
   format: 'gherkin', // 'gherkin' | 'checklist'
-  warnAt: WARN_AT, // a number sets all three
-  commentLimit: JIRA_COMMENT_LIMIT,
   videos: 'flow', // 'flow' (one walkthrough per flow) | 'scenario' (one per scenario) | 'none' (nothing is recorded)
   browser: 'chromium', // 'chromium' (Playwright's own download) | 'chrome' | 'msedge' (already installed)
   pace: 700, // shortest pause after each step, in milliseconds. Captions stay longer when they need it
@@ -106,17 +93,13 @@ function sectionList(value, key) {
 /** The "comment" block of the config with every setting filled in. */
 export function commentSettings(raw) {
   if (raw !== undefined && raw !== null && (typeof raw !== 'object' || Array.isArray(raw))) {
-    throw new Error(`${CONFIG_FILE}: "comment" takes "omit", "images" and "attach".`);
-  }
-  const images = raw?.images ?? 'inline';
-  if (!IMAGE_MODES.includes(images)) {
-    throw new Error(`${CONFIG_FILE}: "comment.images" must be one of ${IMAGE_MODES.join(', ')}.`);
+    throw new Error(`${CONFIG_FILE}: "comment" takes "omit" and "attach".`);
   }
   const attach = raw?.attach ?? Object.keys(ATTACH_KINDS);
   if (!Array.isArray(attach) || attach.some((name) => !Object.hasOwn(ATTACH_KINDS, name))) {
     throw new Error(`${CONFIG_FILE}: "comment.attach" is a list of the files that go to the ticket: ${Object.keys(ATTACH_KINDS).join(', ')}.`);
   }
-  return { omit: sectionList(raw?.omit, 'comment.omit') ?? [...COMMENT_OMIT], images, attach: [...new Set(attach)] };
+  return { omit: sectionList(raw?.omit, 'comment.omit') ?? [...COMMENT_OMIT], attach: [...new Set(attach)] };
 }
 
 /** The servers a run starts itself, as a list. Empty when the prototype is started elsewhere. */
@@ -141,18 +124,6 @@ export function loadConfig(dir) {
     if (!viewport.name || !Number.isInteger(viewport.width) || !Number.isInteger(viewport.height)) {
       throw new Error(`${CONFIG_FILE}: each viewport needs a name, a width and a height.`);
     }
-  }
-  // No value, or null, means the usual limits.
-  config.warnAt ??= WARN_AT;
-  if (typeof config.warnAt === 'number') {
-    config.warnAt = { scenarios: config.warnAt, screens: config.warnAt, requirements: config.warnAt };
-  } else {
-    const plain = config.warnAt !== null && typeof config.warnAt === 'object' && !Array.isArray(config.warnAt);
-    if (!plain) throw new Error(WARN_AT_HELP);
-    config.warnAt = { ...WARN_AT, ...config.warnAt };
-  }
-  for (const [key, value] of Object.entries(config.warnAt)) {
-    if (!Object.hasOwn(WARN_AT, key) || !Number.isFinite(value) || value < 1) throw new Error(WARN_AT_HELP);
   }
   if (!['mock', 'real'].includes(config.data)) {
     throw new Error(`${CONFIG_FILE}: "data" must be "mock" or "real".`);

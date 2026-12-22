@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { ATTACH_KINDS, launchOptions, loadConfig, loadRequirements } from '../config.js';
+import { ATTACH_KINDS, JIRA_COMMENT_LIMIT, launchOptions, loadConfig, loadRequirements } from '../config.js';
 import { readStaticFlows } from '../check.js';
 import { fingerprint, readJson, slug, writeFile } from '../util.js';
 import { featureText } from './gherkin.js';
@@ -20,17 +20,13 @@ export function hasFfmpeg() {
   return spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0;
 }
 
+const pair = (value) => Array.isArray(value) && value.length === 2 && value.every(Number.isFinite);
+
 /**
  * The moments a full-page screenshot was taken, in seconds from the start of a scenario's
  * recording, with a margin either side. The page is still at those moments, so cutting
  * them is not noticed, and it removes the squashed frame a screenshot can leave behind.
  */
-export function shotCuts(steps) {
-  return tidyCuts(shotSpans(steps));
-}
-
-const pair = (value) => Array.isArray(value) && value.length === 2 && value.every(Number.isFinite);
-
 function shotSpans(steps) {
   const cuts = [];
   for (const step of steps ?? []) {
@@ -494,34 +490,26 @@ export async function build(dir, { png = true, videos, log = () => {} } = {}) {
   add(checklistFile, 'Acceptance checklist', 'checklist');
 
   // User flow.
-  let flowImage = null;
-  let flowSvg = null;
-  if (model.flows.length) {
-    const svg = renderFlowSvg(model);
-    flowSvg = svg;
-    const svgFile = path.join(out, 'flow.svg');
-    writeFile(svgFile, svg);
+  const flowSvg = model.flows.length ? renderFlowSvg(model) : null;
+  if (flowSvg) {
+    let flowFile = path.join(out, 'flow.svg');
+    writeFile(flowFile, flowSvg);
     if (png) {
       const pngFile = path.join(out, 'flow.png');
-      const width = Number(/width="(\d+(?:\.\d+)?)"/.exec(svg)?.[1] ?? 1200);
+      const width = Number(/width="(\d+(?:\.\d+)?)"/.exec(flowSvg)?.[1] ?? 1200);
       try {
-        await renderPng(svg, pngFile, width, config.browser);
-        add(pngFile, 'User flow', 'flow');
-        flowImage = `data:image/png;base64,${fs.readFileSync(pngFile).toString('base64')}`;
+        await renderPng(flowSvg, pngFile, width, config.browser);
+        flowFile = pngFile;
       } catch (error) {
         log(`Could not render flow.png (${error.message}). flow.svg was written.`);
       }
     }
-    if (!flowImage) {
-      add(svgFile, 'User flow', 'flow');
-      flowImage = `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
-    }
+    add(flowFile, 'User flow', 'flow');
   }
 
-  // The page. Its text to copy depends on the other files, so it is written last. It goes
-  // first in the list.
+  // The page names the other files, so it is written last. It goes first in the list.
   const pageFile = path.join(out, 'handoff.html');
-  writeFile(pageFile, renderPage(model, { flowImage, flowSvg, files, icon: iconMarkup() }));
+  writeFile(pageFile, renderPage(model, { flowSvg, files, icon: iconMarkup() }));
   files.unshift({
     path: 'handoff.html',
     name: 'handoff.html',
@@ -535,13 +523,13 @@ export async function build(dir, { png = true, videos, log = () => {} } = {}) {
   const kinds = new Set(config.comment.attach.map((name) => ATTACH_KINDS[name]));
   const offered = files.filter((file) => kinds.has(file.kind) && file.attach !== false);
   const omit = [...new Set([...config.omit, ...config.comment.omit])];
-  const sections = commentSections(model, offered, { omit, images: config.comment.images });
-  const comments = splitComment(sections, config.commentLimit);
-  // A picture that has its place in the text is uploaded to be shown there. With every
-  // picture inline, one that found no place, because its section is left out, is not sent.
+  const sections = commentSections(model, offered, { omit });
+  const comments = splitComment(sections, JIRA_COMMENT_LIMIT);
+  // A picture is uploaded to be shown in its place in the text. One that found no place,
+  // because its section is left out, is not sent.
   const attachments = offered
     .map((file) => ({ ...file, inline: hasPlace(file, sections) }))
-    .filter((file) => file.inline || config.comment.images !== 'inline' || !(file.kind === 'screenshot' || file.path === 'flow.png'))
+    .filter((file) => file.inline || !(file.kind === 'screenshot' || file.path === 'flow.png'))
     .map(({ attach, ...file }) => file);
   const commentFiles = comments.map((text, index) => {
     const name = index === 0 ? 'comment.md' : `comment-${index + 1}.md`;
@@ -560,9 +548,7 @@ export async function build(dir, { png = true, videos, log = () => {} } = {}) {
         passed: model.passed,
         counts: model.counts,
         comment: commentFiles,
-        commentLimit: config.commentLimit,
-        // "inline": each picture and video has a line in the comment that marks its place.
-        images: config.comment.images,
+        commentLimit: JIRA_COMMENT_LIMIT,
         omitted: omit,
         attachments,
         totalBytes: attachments.reduce((sum, file) => sum + file.bytes, 0),

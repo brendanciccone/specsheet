@@ -33,7 +33,7 @@ Claude runs these for you.
 | `specsheet doctor [folder]` | Says whether this computer has what a run needs: a browser that starts, video recording, and `ffmpeg` for the single walkthrough video |
 | `specsheet version` | Prints the version |
 | `specsheet init <folder>` | Creates a handoff folder with starter files |
-| `specsheet check <folder>` | Counts what the handoff contains. Above 12 scenarios or 8 screens, or 8 requirements before any scenario is written, it recommends splitting the story and says where. It also notes an open question that is not a question, or names nobody to ask or no default, and a step that opens a page by its address after its scenario has started. Never blocks |
+| `specsheet check <folder>` | Counts what the handoff contains. Above 12 scenarios or 8 screens, or 8 requirements before any scenario is written, it recommends splitting the story. It also notes an open question that is not a question, or names nobody to ask or no default, and a step that opens a page by its address after its scenario has started. Never blocks |
 | `specsheet run <folder> [--fast]` | Runs every scenario, then builds the handoff files. `--fast` skips the pauses and captions, for use while fixing findings |
 | `specsheet build <folder>` | Rebuilds the handoff files from the last run, without running anything again |
 
@@ -45,8 +45,7 @@ run could not start.
 
 `specsheet doctor` has its own two: 0 when a run can start as things are, and 1 when it
 cannot, because the chosen browser does not start, or videos are wanted and cannot be
-recorded. It is still 1 when another browser on the computer would work: using that one
-takes a change to `specsheet.config.json`, which doctor names.
+recorded.
 
 ## What a scenario looks like
 
@@ -90,9 +89,8 @@ videos, a Gherkin feature file per flow, the checklist and the text for a Jira c
 
 What appears is yours to choose in `specsheet.config.json`. `omit` leaves sections out of
 the page and the comment, and `comment` sets what the ticket gets: the sections it leaves
-out (the "To be aware of" list and the ticket's own key, unless you say otherwise), whether
-pictures and videos are marked in place in the text or listed as files, and which files go
-with it. Open questions are on the page and in the comment, or in neither: Claude asks you, and
+out (the "To be aware of" list and the ticket's own key, unless you say otherwise), and
+which files go with it. Open questions are on the page and in the comment, or in neither: Claude asks you, and
 leaves them out until you say. `hide` takes CSS selectors for dev-only overlays that should
 be in no screenshot or video. Each file is described under
 [out/](../skills/specsheet/reference/files.md#out) in the skill's file reference.

@@ -43,8 +43,6 @@ The user decides, in the setup question. The answers are settings in
 - **"To be aware of" stays out of the comment,** because the attached page opens with it.
   So does the line that names the ticket, since the comment is posted on that ticket. Take
   either out of `comment.omit` when the user wants it in the comment.
-- **Pictures and videos.** `comment.images` is `inline` (the default: in the comment, each
-  in its place), `attached` or `both`.
 - **Files.** `comment.attach` lists what goes with the comment: `page`, `flow`,
   `screenshots`, `videos`, `features`.
 

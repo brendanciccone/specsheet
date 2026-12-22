@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { build, hasFfmpeg } from '../src/build/index.js';
 import { formatSizeCheck, readStaticFlows, sizeCheck } from '../src/check.js';
 import { questionsNote } from '../src/build/model.js';
-import { CONFIG_FILE, REQUIREMENTS_FILE, VIDEO_MODES, loadConfig } from '../src/config.js';
+import { CONFIG_FILE, JIRA_COMMENT_LIMIT, REQUIREMENTS_FILE, VIDEO_MODES, loadConfig } from '../src/config.js';
 import { browserReport, environmentProblem, neededAddresses, unanswered, unansweredText } from '../src/doctor.js';
 import { formatBytes, plural, readJson, viewportLabel, writeFile } from '../src/util.js';
 
@@ -37,7 +37,7 @@ Exit codes for "run"
   0  every scenario passed     1  at least one failed     2  the run could not start
 Exit codes for "doctor"
   0  a run can start as things are
-  1  it cannot: the chosen browser does not start (even if another one would), or videos are wanted and cannot be recorded
+  1  it cannot: the chosen browser does not start, or videos are wanted and cannot be recorded
 `;
 
 function parseArgs(argv) {
@@ -153,8 +153,6 @@ function init(target, flags) {
 
 function printFiles(built) {
   const { files, commentFiles, model, out } = built;
-  const config = loadConfig(path.dirname(out));
-  const limit = config.commentLimit;
   console.log(`\nFiles in ${path.relative(process.cwd(), out) || '.'}:`);
   for (const file of files.filter((item) => ['page', 'flow', 'checklist', 'feature'].includes(item.kind))) {
     console.log(`  ${file.path} (${formatBytes(file.bytes)})`);
@@ -164,10 +162,10 @@ function printFiles(built) {
   if (screenshots.length) console.log(`  screens/ ${plural(screenshots.length, 'screenshot')} (${formatBytes(screenshots.reduce((sum, file) => sum + file.bytes, 0))})`);
   if (videos.length) console.log(`  videos/ ${plural(videos.length, 'video')} (${formatBytes(videos.reduce((sum, file) => sum + file.bytes, 0))})`);
   for (const comment of commentFiles) {
-    console.log(`  ${comment.path} (${comment.chars.toLocaleString('en-US')} of ${limit.toLocaleString('en-US')} characters for one Jira comment)`);
+    console.log(`  ${comment.path} (${comment.chars.toLocaleString('en-US')} of ${JIRA_COMMENT_LIMIT.toLocaleString('en-US')} characters for one Jira comment)`);
   }
   console.log('  manifest.json lists every file that goes to the ticket with its size, for the preview before posting.');
-  const questions = questionsNote(model, config);
+  const questions = questionsNote(model, loadConfig(path.dirname(out)));
   if (questions) console.log(`\n${questions}`);
   // Full paths, so the person handing off can open the result and judge it with their own eyes.
   console.log('\nTo look at it yourself, open:');

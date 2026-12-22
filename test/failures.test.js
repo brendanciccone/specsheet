@@ -5,6 +5,7 @@ import { buildModel, formatFindings } from '../src/build/model.js';
 import { renderPage } from '../src/build/page.js';
 import { reason, settleSteps } from '../src/reporter.js';
 import { cleanError } from '../src/util.js';
+import { ran, viewport } from './helpers.js';
 
 // What Playwright says, as a real run gave it. The log is dimmed with colour codes.
 const dim = (text) => `\u001b[2m${text}\u001b[22m`;
@@ -194,7 +195,6 @@ test("Playwright's own steps in a scenario do not shift the count of checks", ()
   assert.deepEqual(steps.map((step) => step.checks), [1, 2]);
 });
 
-const viewport = { name: 'Desktop', width: 1440, height: 900 };
 const run = (scenario) =>
   buildModel({
     config: { title: 'Contact form', design: { source: 'claude-code' }, format: 'gherkin', viewports: [viewport] },
@@ -203,10 +203,10 @@ const run = (scenario) =>
     results: {
       finishedAt: '2026-12-22T12:00:00.000Z',
       errors: [],
-      scenarios: [{ title: 'Message is sent', flow: 'Contact', declaredStates: {}, notApplicable: {}, covers: ['R1'], viewport, durationMs: 10, error: null, video: null, ...scenario }],
+      scenarios: [ran('Message is sent', 'Contact', scenario.steps, { ...scenario, covers: ['R1'] })],
     },
   });
-const done = (title, extra = {}) => ({ index: 0, title, screen: 'home', state: 'ready', status: 'passed', checks: 1, error: null, screenshot: null, ...extra });
+const done = (title, extra = {}) => ({ title, screen: 'home', state: 'ready', ...extra });
 
 test('a scenario that fails between its steps is reported with its reason, everywhere', () => {
   const model = run({ status: 'failed', error: 'expect(locator).toBeVisible() failed\nLocator: getByText(\'Sent\')', steps: [done('Given I am on the page')] });
@@ -217,7 +217,7 @@ test('a scenario that fails between its steps is reported with its reason, every
   // Also when it covers no requirement that would show it.
   assert.doesNotMatch(formatFindings({ ...model, requirements: [] }), /No findings/);
 
-  const page = renderPage(model, { flowImage: null });
+  const page = renderPage(model);
   assert.match(page, /This scenario failed outside its steps\.<\/p><pre class="error">expect\(locator\)\.toBeVisible\(\) failed/);
   assert.match(page, /<li>&quot;Message is sent&quot; fails outside its steps\.<\/li>/);
   assert.match(commentSections(model, []).join('\n'), /- "Message is sent" fails outside its steps\./);
@@ -228,20 +228,20 @@ test('a scenario that was skipped is not listed as failed outside its steps', ()
     const model = run({ status: 'skipped', steps });
     assert.equal(model.passed, false);
     assert.doesNotMatch(formatFindings(model), /outside their steps/);
-    assert.doesNotMatch(renderPage(model, { flowImage: null }) + commentSections(model, []).join('\n'), /outside its steps/);
+    assert.doesNotMatch(renderPage(model) + commentSections(model, []).join('\n'), /outside its steps/);
   }
 });
 
 test('a step that failed and let the scenario go on has its own screenshot', () => {
   // Three steps on one screen share the last one's screenshot. The one that failed is not in it.
-  const steps = ['Given I am on the page', 'Then the title is right', 'And the button is there'].map((title, index) => done(title, { index, screenshot: `step-0${index + 1}.png` }));
+  const steps = ['Given I am on the page', 'Then the title is right', 'And the button is there'].map((title, index) => done(title, { screenshot: `step-0${index + 1}.png` }));
   Object.assign(steps[1], { status: 'failed', error: 'It was not.' });
   const [scenario] = run({ status: 'failed', steps }).flows[0].scenarios;
   assert.deepEqual(scenario.steps.map((step) => step.shot && [step.shot.file, step.shot.failed]), [null, ['step-02.png', true], ['step-03.png', false]]);
 });
 
 test('a scenario with a failed step has not passed, whatever the run made of it', () => {
-  const model = run({ status: 'passed', steps: [done('Given I am on the page'), done('Then it was sent', { index: 1, status: 'failed', error: 'It was not.' })] });
+  const model = run({ status: 'passed', steps: [done('Given I am on the page'), done('Then it was sent', { status: 'failed', error: 'It was not.' })] });
   assert.equal(model.passed, false);
   assert.equal(model.requirements[0].status, 'failing');
   // The step says why, so the scenario is not listed a second time.

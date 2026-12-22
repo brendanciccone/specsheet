@@ -7,11 +7,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
-import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { folder } from './helpers.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const skip = process.env.SPECSHEET_TEST_BROWSER ? false : 'needs a browser: set SPECSHEET_TEST_BROWSER=1';
@@ -71,8 +71,8 @@ flow('Contact', { states: { home: ['ready', 'sent'] } }, () => {
 });
 `;
 
-test('a run names what is missing, and passes no step that did not finish', { skip }, async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'specsheet-browser-'));
+test('a run names what is missing, and passes no step that did not finish', { skip }, async (t) => {
+  const dir = folder(t);
   const server = http.createServer((request, response) => {
     response.setHeader('content-type', 'text/html');
     const html =
@@ -81,53 +81,49 @@ test('a run names what is missing, and passes no step that did not finish', { sk
     setTimeout(() => response.end(html), request.url === '/slow' ? 4500 : 0);
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  try {
-    // The scenario file imports the program by its name, as it does in a project.
-    fs.mkdirSync(path.join(dir, 'node_modules'));
-    fs.symlinkSync(root, path.join(dir, 'node_modules', 'specsheet'), 'junction');
-    fs.writeFileSync(path.join(dir, 'package.json'), '{ "type": "module" }');
-    fs.mkdirSync(path.join(dir, 'handoff', 'scenarios'), { recursive: true });
-    const write = (file, value) => fs.writeFileSync(path.join(dir, 'handoff', file), JSON.stringify(value));
-    // A short limit keeps this quick. It also has to cover starting the browser, after every failure.
-    write('specsheet.config.json', { title: 'Contact', baseURL: `http://127.0.0.1:${server.address().port}`, videos: 'none', timeout: 8000, expectTimeout: 1000 });
-    write('requirements.json', { requirements: [{ id: 'R1', text: 'A message can be sent.' }, { id: 'R2', text: 'The page has a title.' }] });
-    fs.writeFileSync(path.join(dir, 'handoff', 'scenarios', 'contact.scenario.js'), SCENARIOS);
+  t.after(() => server.close());
+  // The scenario file imports the program by its name, as it does in a project.
+  fs.mkdirSync(path.join(dir, 'node_modules'));
+  fs.symlinkSync(root, path.join(dir, 'node_modules', 'specsheet'), 'junction');
+  fs.writeFileSync(path.join(dir, 'package.json'), '{ "type": "module" }');
+  fs.mkdirSync(path.join(dir, 'handoff', 'scenarios'), { recursive: true });
+  const write = (file, value) => fs.writeFileSync(path.join(dir, 'handoff', file), JSON.stringify(value));
+  // A short limit keeps this quick. It also has to cover starting the browser, after every failure.
+  write('specsheet.config.json', { title: 'Contact', baseURL: `http://127.0.0.1:${server.address().port}`, videos: 'none', timeout: 8000, expectTimeout: 1000 });
+  write('requirements.json', { requirements: [{ id: 'R1', text: 'A message can be sent.' }, { id: 'R2', text: 'The page has a title.' }] });
+  fs.writeFileSync(path.join(dir, 'handoff', 'scenarios', 'contact.scenario.js'), SCENARIOS);
 
-    let said = '';
-    const code = await new Promise((resolve, reject) => {
-      const run = spawn(process.execPath, [path.join(root, 'bin', 'specsheet.mjs'), 'run', 'handoff', '--fast'], { cwd: dir });
-      for (const stream of [run.stdout, run.stderr]) stream.on('data', (text) => { said += text; });
-      run.on('error', reject);
-      run.on('close', resolve);
-    });
-    assert.equal(code, 1, said);
+  let said = '';
+  const code = await new Promise((resolve, reject) => {
+    const run = spawn(process.execPath, [path.join(root, 'bin', 'specsheet.mjs'), 'run', 'handoff', '--fast'], { cwd: dir });
+    for (const stream of [run.stdout, run.stderr]) stream.on('data', (text) => { said += text; });
+    run.on('error', reject);
+    run.on('close', resolve);
+  });
+  assert.equal(code, 1, said);
 
-    const { scenarios } = JSON.parse(fs.readFileSync(path.join(dir, 'handoff', 'out', 'results.json'), 'utf8'));
-    const last = (title) => scenarios.find((scenario) => scenario.title === title).steps.at(-1);
-    // The reason has to be there every time. Playwright by itself gives most of these none.
-    const over = (doing) => `The scenario ran out of time during this step. It has 8 s in all.\n${doing}: Test timeout of 8000ms exceeded.`;
-    const failed = {
-      'The button is missing': `${over('locator.click')}\nwaiting for getByRole('button', { name: 'Submit form' })\nelement not found`,
-      'The button is off': `${over('locator.click')}\nwaiting for getByRole('button', { name: 'Save draft' })\nelement is not enabled`,
-      'The button is covered': `${over('locator.click')}\nwaiting for getByRole('button', { name: 'Help' })\n<div class="cover"></div> intercepts pointer events`,
-      'It takes too long': over('page.waitForTimeout'),
-      'A check that goes on': `expect(locator).toHaveText(expected) failed\nLocator:  getByRole('heading')\nExpected: "Write to us"\nReceived: "Contact us"\nTimeout:  1000ms`,
-      'Nobody waits': 'step("Then the title is right") had not finished when the scenario ended. Is there an "await" in front of step()?',
-    };
-    for (const [title, reason] of Object.entries(failed)) {
-      assert.equal(last(title).status, 'failed', title);
-      assert.equal(last(title).error, reason, title);
-      // Someone has to be able to see what the page showed. A step nobody waited for has no such moment.
-      if (title !== 'Nobody waits') assert.ok(last(title).screenshot, title);
-    }
-    for (const title of ['It works', 'The next page is slow']) assert.equal(scenarios.find((scenario) => scenario.title === title).status, 'passed', said);
-    assert.equal(last('Between the steps').status, 'passed');
-    assert.match(said, /failed outside their steps[^\n]*\n  - Contact \/ Between the steps [^\n]*\n(?: {6}[^\n]*\n)*? {6}Locator: getByText\('Nowhere to be seen'\)/);
-    assert.match(said, /Run: 2 of 9 scenarios passed/);
-    // The step after a failed one has not run, and is not said to have.
-    assert.match(fs.readFileSync(path.join(dir, 'handoff', 'out', 'handoff.html'), 'utf8'), /it was sent <em class="flag warn">\(Did not run\)<\/em>/);
-  } finally {
-    server.close();
-    fs.rmSync(dir, { recursive: true, force: true });
+  const { scenarios } = JSON.parse(fs.readFileSync(path.join(dir, 'handoff', 'out', 'results.json'), 'utf8'));
+  const last = (title) => scenarios.find((scenario) => scenario.title === title).steps.at(-1);
+  // The reason has to be there every time. Playwright by itself gives most of these none.
+  const over = (doing) => `The scenario ran out of time during this step. It has 8 s in all.\n${doing}: Test timeout of 8000ms exceeded.`;
+  const failed = {
+    'The button is missing': `${over('locator.click')}\nwaiting for getByRole('button', { name: 'Submit form' })\nelement not found`,
+    'The button is off': `${over('locator.click')}\nwaiting for getByRole('button', { name: 'Save draft' })\nelement is not enabled`,
+    'The button is covered': `${over('locator.click')}\nwaiting for getByRole('button', { name: 'Help' })\n<div class="cover"></div> intercepts pointer events`,
+    'It takes too long': over('page.waitForTimeout'),
+    'A check that goes on': `expect(locator).toHaveText(expected) failed\nLocator:  getByRole('heading')\nExpected: "Write to us"\nReceived: "Contact us"\nTimeout:  1000ms`,
+    'Nobody waits': 'step("Then the title is right") had not finished when the scenario ended. Is there an "await" in front of step()?',
+  };
+  for (const [title, reason] of Object.entries(failed)) {
+    assert.equal(last(title).status, 'failed', title);
+    assert.equal(last(title).error, reason, title);
+    // Someone has to be able to see what the page showed. A step nobody waited for has no such moment.
+    if (title !== 'Nobody waits') assert.ok(last(title).screenshot, title);
   }
+  for (const title of ['It works', 'The next page is slow']) assert.equal(scenarios.find((scenario) => scenario.title === title).status, 'passed', said);
+  assert.equal(last('Between the steps').status, 'passed');
+  assert.match(said, /failed outside their steps[^\n]*\n  - Contact \/ Between the steps [^\n]*\n(?: {6}[^\n]*\n)*? {6}Locator: getByText\('Nowhere to be seen'\)/);
+  assert.match(said, /Run: 2 of 9 scenarios passed/);
+  // The step after a failed one has not run, and is not said to have.
+  assert.match(fs.readFileSync(path.join(dir, 'handoff', 'out', 'handoff.html'), 'utf8'), /it was sent <em class="flag warn">\(Did not run\)<\/em>/);
 });
