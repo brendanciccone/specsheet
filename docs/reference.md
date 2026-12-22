@@ -105,6 +105,34 @@ videos without running anything again. A full run then looks through each video 
 reports any stretch of three seconds with nothing on screen, or six where nothing
 changes, with the time and the step.
 
+## Designs that do not run yet
+
+For a design in Figma or Paper, Claude builds a working prototype first, with your real
+components, in new files on a branch. In an empty folder it writes every screen from scratch,
+which costs more. Nothing is built when the design already runs: one made in Claude Code, or a
+Claude Design export you can already click through.
+
+## Connections
+
+Connections you added in claude.ai work when Claude Code is signed in with a claude.ai
+account. With Amazon Bedrock, Vertex AI or an API key they are not loaded: add each tool's MCP
+server yourself, as [Claude Code's MCP guide](https://code.claude.com/docs/en/mcp) describes.
+
+## Updating
+
+Refresh the marketplace and update the plugin from a terminal, then restart Claude Code:
+
+```bash
+claude plugin marketplace update specsheet
+```
+
+```bash
+claude plugin update specsheet@specsheet
+```
+
+The next time you ask for a handoff in a project, the skill checks the version of the program
+that project has. If it is older than the skill needs, it says so and updates it on your yes.
+
 ## Behind a firewall
 
 A first run downloads three things. Each has a way round a blocked download:
