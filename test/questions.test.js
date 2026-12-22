@@ -76,12 +76,12 @@ test('open questions are on the page and in the comment, or in neither', async (
 });
 
 test('a section that is left out is not in the text behind the copy buttons either', async () => {
-  const dir = handoff({ omit: ['requirements', 'states', 'checklist'] });
+  const dir = handoff({ omit: ['requirements', 'states'] });
   try {
     await build(dir, { png: false, log: () => {} });
     const page = fs.readFileSync(path.join(dir, 'out', 'handoff.html'), 'utf8');
     const copied = JSON.parse(/<script type="application\/json" id="specsheet-markdown">([\s\S]*?)<\/script>/.exec(page)[1]);
-    for (const name of ['requirements', 'states', 'checklist', 'questions']) assert.equal(name in copied, false, name);
+    for (const name of ['requirements', 'states', 'questions']) assert.equal(name in copied, false, name);
     assert.doesNotMatch(page, /A message can be sent\./);
     assert.match(copied.all, /#### Scenario 1: Message is sent/);
   } finally {
@@ -90,7 +90,7 @@ test('a section that is left out is not in the text behind the copy buttons eith
 });
 
 test('only the questions follow the comment out of the page', () => {
-  assert.deepEqual(pageOmit({ omit: ['checklist'], comment: { omit: ['findings', 'questions', 'ticketLink'] } }), ['checklist', 'questions']);
+  assert.deepEqual(pageOmit({ omit: ['states'], comment: { omit: ['findings', 'questions', 'ticketLink'] } }), ['states', 'questions']);
   assert.deepEqual(pageOmit({ omit: [], comment: { omit: ['findings', 'ticketLink'] } }), []);
   assert.deepEqual(pageOmit({}), []);
 });

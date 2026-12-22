@@ -2,15 +2,13 @@
 // tables and images, so a selection pastes cleanly into Jira, Confluence, Notion or a doc.
 
 import fs from 'node:fs';
-import { clock, escapeHtml, formatBytes, plural, stripKeyword } from '../util.js';
+import { clock, escapeHtml, plural, stripKeyword } from '../util.js';
 import { FIT_LABELS } from './graph.js';
-import { gherkinLine, scenarioText, sharedStart, stepLines, uniqueScenarios } from './gherkin.js';
+import { gherkinLine, scenarioText } from './gherkin.js';
 import {
   ASSUMED_INTRO,
   assumedMarkdown,
-  checklistLines,
   commentSections,
-  filesMarkdown,
   problemLines,
   questionDetails,
   questionsMarkdown,
@@ -137,9 +135,9 @@ table.facts th { width: 150px; }
 .scenario > details > summary { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; padding: 12px 16px; cursor: pointer; list-style: none; border-radius: 10px; }
 .scenario > details > summary::-webkit-details-marker { display: none; }
 /* A chevron that turns to point down when its part is open. */
-.scenario > details > summary::before, details.fold > summary::before { content: ""; flex: none; align-self: center; width: 16px; height: 16px; background: var(--muted);
+.scenario > details > summary::before { content: ""; flex: none; align-self: center; width: 16px; height: 16px; background: var(--muted);
   -webkit-mask: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M6 3.5 10.5 8 6 12.5' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E\") center / contain no-repeat; mask: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M6 3.5 10.5 8 6 12.5' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E\") center / contain no-repeat; transition: transform 0.15s ease; }
-.scenario > details[open] > summary::before, details.fold[open] > summary::before { transform: rotate(90deg); }
+.scenario > details[open] > summary::before { transform: rotate(90deg); }
 .scenario > details > summary:hover { background: var(--soft); }
 .scenario > details > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .scenario > details > summary h3 { flex: 1 1 260px; }
@@ -151,8 +149,6 @@ table.facts th { width: 150px; }
 .scenario figure img { max-height: 460px; }
 section, article { scroll-margin-top: 12px; }
 @media (max-width: 1239px) { section, article, .scenario { scroll-margin-top: 60px; } }
-details.fold > summary { display: flex; align-items: center; gap: 6px; cursor: pointer; margin-bottom: 10px; color: var(--accent); list-style: none; }
-details.fold > summary::-webkit-details-marker { display: none; }
 .scenario-meta { margin: 4px 0 12px; color: var(--muted); font-size: 14px; }
 /* The player has the shape of the screen that was recorded, so none of the video is cut off.
    The picture shown before it plays is a full-page screenshot, which is taller: its top is shown.
@@ -641,8 +637,6 @@ const SCRIPT = `
     var clone = target.cloneNode(true);
     // A folded scenario is copied whole, as plain headings and paragraphs.
     clone.querySelectorAll('summary').forEach(function (summary) {
-      // A summary that is only a control, such as "Show as a checklist", is not content.
-      if (summary.classList.contains('no-copy')) return summary.remove();
       summary.replaceWith.apply(summary, Array.prototype.slice.call(summary.childNodes));
     });
     clone.querySelectorAll('details').forEach(function (fold) {
@@ -1002,33 +996,6 @@ export function renderPage(model, { flowImage, flowSvg = null, files = [], icon 
     );
   });
 
-  // Checklist
-  markdown.checklist = `## Acceptance checklist\n\n${model.flows.map((flow) => checklistLines(flow).join('\n')).join('\n')}`;
-  const checklist = model.flows
-    .map((flow) => {
-      const scenarios = uniqueScenarios(flow);
-      const shared = sharedStart(scenarios);
-      const start = shared.length
-        ? `<p>Every scenario starts with:</p><ul>${shared.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul>`
-        : '';
-      const items = scenarios
-        .map((scenario) => {
-          const ids = scenario.covers.length ? ` (${scenario.covers.join(', ')})` : '';
-          const steps = stepLines(scenario, shared.length).map((line) => `<li>${escapeHtml(line)}</li>`).join('');
-          return `<li><strong>${scenario.number}. ${escapeHtml(scenario.title)}</strong>${escapeHtml(ids)}<ul>${steps}</ul></li>`;
-        })
-        .join('');
-      return `${start}<ul>${items}</ul>`;
-    })
-    .join('');
-  // The checklist says the scenarios again as a list, so it starts folded unless it is
-  // the format this handoff was set up to use.
-  const checklistBody =
-    meta.format !== 'checklist'
-      ? `<details class="fold"><summary class="no-copy">Show as a checklist</summary>${checklist}</details>`
-      : checklist;
-  if (!left.has('checklist')) parts.push(`<section id="checklist" data-block="checklist">${head('Acceptance checklist')}${checklistBody}</section>`);
-
   // States: one row per screen.
   const states = stateRows(model)
     .map(
@@ -1074,26 +1041,10 @@ export function renderPage(model, { flowImage, flowSvg = null, files = [], icon 
       '</section>',
   );
 
-  // Files
-  const listFiles = files.length > 0 && !left.has('files');
-  if (listFiles) {
-    markdown.files = `## Files\n\n${filesMarkdown(files)}`;
-    parts.push(
-      `<section id="files" data-block="files">${head('Files')}` +
-        `<ul>${files
-          .map(
-            (file) =>
-              `<li><a href="${escapeHtml(file.path)}">${escapeHtml(file.path)}</a> (${escapeHtml(formatBytes(file.bytes))}): ${escapeHtml(file.description)}</li>`,
-          )
-          .join('')}</ul>` +
-        '</section>',
-    );
-  }
-
   // The copy buttons take their text from here, and anyone can read it in the file. So the
   // text of a section that is left out is not in it.
   for (const name of left) delete markdown[name];
-  markdown.all = commentSections(model, files, { omit: [...left] }).join('\n\n');
+  markdown.all = commentSections(model, files, { omit: [...left, 'files'] }).join('\n\n');
   const blob = JSON.stringify(markdown).replaceAll('<', '\\u003c');
   // The facts of the run, on one line.
   const line = summaryFacts(model)
@@ -1110,11 +1061,9 @@ export function renderPage(model, { flowImage, flowSvg = null, files = [], icon 
     { id: 'requirements', label: 'Requirements' },
     flowImage ? { id: 'flow', label: 'User flow' } : null,
     ...toc,
-    { id: 'checklist', label: 'Acceptance checklist', short: 'Checklist' },
     { id: 'states', label: 'States' },
     model.assumed?.length ? { id: 'assumed', label: 'Assumed standard behaviour', short: 'Assumed' } : null,
     { id: 'questions', label: 'Open questions', short: 'Questions', count: model.openQuestions.length },
-    listFiles ? { id: 'files', label: 'Files' } : null,
   ].filter((entry) => entry && !left.has(entry.id));
   const nav =
     '<nav class="toc no-copy" aria-label="Contents"><p class="toc-title">Contents</p><ul>' +

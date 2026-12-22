@@ -112,3 +112,39 @@ test('the handoff page shows each screenshot once, and points back to it after t
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('the page writes the scenarios out once and lists no files, whatever the ticket text is', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'specsheet-once-'));
+  try {
+    const out = path.join(dir, 'out');
+    const viewport = { name: 'Desktop', width: 1440, height: 900 };
+    fs.mkdirSync(out);
+    fs.writeFileSync(
+      path.join(out, 'results.json'),
+      JSON.stringify({
+        finishedAt: '2026-12-22T12:00:00.000Z',
+        errors: [],
+        scenarios: [
+          {
+            title: 'Message is sent', flow: 'Contact', declaredStates: {}, notApplicable: {}, covers: [], viewport,
+            status: 'passed', durationMs: 10, error: null, video: null,
+            steps: [{ index: 0, title: 'Then I see a thank-you note', screen: 'home', state: 'sent', status: 'passed', checks: 1, error: null, screenshot: null }],
+          },
+        ],
+      }),
+    );
+    // "checklist" and "files" were sections of the page. A config that leaves them out still works.
+    for (const setting of [{ format: 'gherkin' }, { format: 'checklist' }, { omit: ['checklist', 'files'] }]) {
+      fs.writeFileSync(path.join(dir, 'specsheet.config.json'), JSON.stringify({ title: 'Contact form', viewports: [viewport], videos: 'none', ...setting }));
+      await build(dir, { png: false });
+      const page = fs.readFileSync(path.join(out, 'handoff.html'), 'utf8');
+      const shown = page.replace(/<script[\s\S]*?<\/script>/g, '');
+      assert.equal(shown.split('I see a thank-you note').length, 2, JSON.stringify(setting));
+      assert.doesNotMatch(page, /id="(checklist|files)"|href="#(checklist|files)"|### Files/);
+      assert.doesNotMatch(shown, /href="(?!#)[^"]*\.(md|feature|svg|png|html)"/, 'no link to a file that may not be beside the page');
+      assert.match(fs.readFileSync(path.join(out, 'checklist.md'), 'utf8'), /I see a thank-you note/);
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

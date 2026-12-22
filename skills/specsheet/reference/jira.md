@@ -17,7 +17,9 @@ connection offers. Do not test it by writing to the ticket.
 
 - **Can it add a comment?** If not, the user pastes `comment.md` themselves.
 - **Can it upload a file to the ticket?** When it has an upload tool, expect it to
-  work: you upload the files and place the pictures, and the user does nothing by hand.
+  work: you upload the files, the pictures and videos show in the comment, and the user
+  does nothing by hand. The tool may not be in the list you see first. With Atlassian's
+  own connection, ask its `discover` tool for "upload an attachment to a Jira issue".
   A Jira site can still refuse, when the user's account may not attach files through a
   connection. That is a permission for their Jira admin to give, and it only shows when
   an upload is tried.
@@ -26,10 +28,10 @@ connection offers. Do not test it by writing to the ticket.
   connection has one.
 
 Say what you found in the setup question. With an upload tool: "I'll post the comment
-with the pictures in place and attach the files. If Jira refuses the upload, I'll post
-the text and give you the files to drag in." With none: "This connection can post the
-comment but cannot upload files. I'll post the text, with a line marking where each
-picture goes, and give you the files to drag in. OK?"
+with the pictures and the video in it, and attach the other files. If Jira refuses, I'll
+post the text and give you the files to drag in." With none: "This connection can post
+the comment but cannot upload files. I'll post the text, with a line marking where each
+picture and video goes, and give you the files to drag in. OK?"
 
 ## What goes to the ticket
 
@@ -45,7 +47,8 @@ The user decides, in the setup question. The answers are settings in
 - **"To be aware of" stays out of the comment,** because the attached page opens with it.
   So does the line that names the ticket, since the comment is posted on that ticket. Take
   either out of `comment.omit` when the user wants it in the comment.
-- **Pictures.** `comment.images` is `inline` (the default), `attached` or `both`.
+- **Pictures and videos.** `comment.images` is `inline` (the default: in the comment, each
+  in its place), `attached` or `both`.
 - **Files.** `comment.attach` lists what goes with the comment: `page`, `flow`,
   `screenshots`, `videos`, `features`.
 
@@ -61,31 +64,34 @@ changed, or from an older version of the program. Then read two files in
 - `comment.md` is the text to post. If the text does not fit in one Jira comment
   (32,767 characters), there will also be `comment-2.md` and so on.
 - `manifest.json` lists every file that goes to the ticket, with its size, and marks the
-  pictures that have a place in the comment (`inline`).
+  pictures and videos that have a place in the comment (`inline`).
 
 Show the user the comment exactly as it will be posted, word for word, the first time
 and every time it changes. Do not summarise it. A line such as
-`[image: 03-help-contact--sent.desktop.png]` marks where a picture goes: leave those
-lines in. Put the list of files beside it, and wait for a yes:
+`[image: 03-help-contact--sent.desktop.png]` or `[video: contact-form.desktop.mp4]` marks
+where that file goes: leave those lines in. Put the list of files beside it, and wait for
+a yes:
 
 ```
 Ready to post to HELP-12. This is the comment, word for word:
 
   ## Design handoff: Add a contact form to the Help page
   ...
+  [video: contact-form.desktop.mp4]
+  ...
   #### Scenario 1: Message is sent
   ...
-  [image: 03-help-contact--sent.desktop.png] Then I see a confirmation that my message was sent
+  [image: 03-help-contact--sent.desktop.png]
   ...
 
-Files (1.2 MB in total):
+Files (2.7 MB in total):
   In the comment, where marked:
-    flow.png                          189 KB
-    4 screenshots                     275 KB
+    contact-form.desktop.mp4          535 KB
+    flow.png                          191 KB
+    4 screenshots                     264 KB
   Attached:
-    handoff.html                      809 KB
-    contact-form.desktop.mp4          343 KB
-    contact-form.feature              634 B
+    handoff.html                      1.7 MB
+    contact-form.feature              585 B
 
 Post this to HELP-12?
 ```
@@ -116,44 +122,51 @@ again, then show the new text.
 
 ## Posting
 
-1. **Post the text as a comment.** Never edit the ticket's description: it is the PM's
-   text, and editing it through a connection can strip images embedded in it.
-2. **Upload the files,** if the connection has an upload tool. A file is known on the
-   ticket by its name alone, which is how the comment names it.
-3. **Put each picture where its line marks it,** if the connection can place an uploaded
-   file inside a comment: upload first, then post the comment with the picture in place
-   of its `[image: ...]` line, keeping the words after it as the caption. If it cannot,
-   post the lines as they are. They then tell the reader which attached file belongs
-   there, and the user can drag each picture to its line.
-4. **If this handoff was posted before, edit that comment** instead of adding a new one,
-   so the ticket does not fill with copies. Find it by its first line, which starts with
-   "Design handoff:".
+1. **Upload the files** in `manifest.json`, if the connection has an upload tool. A file is
+   known on the ticket by its name alone, which is how the comment names it.
+2. **Post the text as a comment,** with each picture and video itself where its
+   `[image: ...]` or `[video: ...]` line stands. Any words after it are its caption. Every
+   other word stays as it is in `comment.md`. Never edit the ticket's description: it is
+   the PM's text, and editing it through a connection can strip images embedded in it.
+3. **If this handoff was posted before,** the ticket should not hold two. Find the earlier
+   comment by its first line, which starts with "Design handoff:". If it is text only,
+   edit it. If it has pictures or videos in it, post the new comment first, then cut the
+   earlier one down to "Replaced by a newer handoff on this ticket." An edit may not take
+   new files, and Jira deletes the files an edit leaves out. Say this in the preview.
+4. **Read the comment back** and check that no picture or video is missing from it.
 5. **Change nothing else.** Do not move the ticket to another status, reassign it, or
    edit its fields.
 
 Then tell the user what was posted, with the ticket link.
+
+### With Atlassian's own connection
+
+- **Upload** with `uploadAttachmentToJiraIssue`, run through `executeWrite`, one file at a
+  time. Its first answer names a `collection`, and the upload gives the file an ID. A file
+  that is only attached needs a second call to the same tool, with that ID. One that shows
+  in the comment does not.
+- **Send the comment as HTML** (`contentFormat: "html"`): Markdown leaves pictures and
+  videos out. `getContentFormatGuide` has the full markup. A picture or a video is a block
+  of its own, not inside a list:
+
+  ```html
+  <figure data-type="media-single"><div data-type="media" data-media-type="file" data-id="FILE ID" data-collection="COLLECTION"></div></figure>
+  ```
 
 ## When something cannot be done
 
 Say plainly what was not posted and why, and leave the rest for the user to do by hand:
 
 - **No upload tool, or an upload is refused.** Post the comment with its `[image: ...]`
-  lines, then give the user the full path of the `out/` folder and the list of files, in
-  the order the lines appear, so they can drag each one in. If Jira refused, say that it
-  is a permission on their account for uploads through a connection, which their Jira
-  admin can give.
+  and `[video: ...]` lines as they are: they tell the reader which file belongs there.
+  Give the user the full path of the `out/` folder and the list of files, in the order the
+  lines appear, so they can drag each one to its line. If Jira refused, say that it is a
+  permission on their account for uploads through a connection, which their Jira admin can
+  give.
+- **The connection uploads files but cannot show them in a comment.** Attach them, and
+  leave the lines as they are.
 - **A file is over the site's attachment limit.** Jira Cloud allows 1 GB per file by
   default, self-hosted Jira often 10 MB, and an admin can set either lower. Skip that
   file and name it.
 - **Writing is not allowed.** Give the user the full path of `comment.md` to paste and
   of the folder to attach.
-
-## Not yet confirmed
-
-These have not been tested on a real ticket. Try them, and fall back as above if they
-fail:
-
-- Placing an uploaded picture inside a comment through a connection. Which form the
-  connection wants (its own document format, or Jira's `!name.png!` markup) depends on
-  the connection.
-- Whether the connection accepts video files of the size a run produces.

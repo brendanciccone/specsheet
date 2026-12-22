@@ -433,7 +433,6 @@ test('the page folds passing scenarios once there are many, and lists them in th
   const many = renderPage(buildModel({ results: raw, config, requirements, openQuestions: [], staticFlows }), { flowImage: null });
   assert.equal((many.match(/<article class="scenario"/g) ?? []).length, 3 + FOLD_ABOVE);
   assert.equal((many.match(/<details open>/g) ?? []).length, 1, 'only the failing scenario is open');
-  assert.match(many, /<details class="fold">/);
 });
 
 test('scenarios are numbered within their flow, once per scenario', () => {
@@ -647,7 +646,7 @@ test('the comment puts each scenario under its own heading, with its pictures un
 
   const inline = commentSections(built, files, { images: 'inline' }).join('\n\n');
   assert.match(inline, /### User flow\n\n\[image: flow\.png\]/);
-  assert.match(inline, /#### Scenario 1: Payment succeeds\n\n```gherkin\n@R1\nScenario: Payment succeeds\n[\s\S]*?```\n\n\[image: 01-ready\.png\] Given I am on the payment step\n\n\[image: 02-done\.png\] Then I see my order confirmation/);
+  assert.match(inline, /#### Scenario 1: Payment succeeds\n\n```gherkin\n@R1\nScenario: Payment succeeds\n[\s\S]*?```\n\n\[image: 01-ready\.png\] Step 1\n\n\[image: 02-done\.png\] Step 3\n/);
   assert.equal(inline.split('[image: 02-done.png]').length, 2, 'a picture is placed once');
   // Pictures in the text are not listed again, and a file is named as the ticket will name it.
   assert.match(inline, /### Files\n\n- handoff\.html \(10 B\): The page$/);
@@ -660,6 +659,74 @@ test('the comment puts each scenario under its own heading, with its pictures un
   const both = commentSections(built, files, { images: 'both' }).join('\n\n');
   assert.match(both, /\[image: 01-ready\.png\]/);
   assert.match(both, /- 01-ready\.png \(10 B\): Ready/);
+});
+
+test('a picture in the comment never says its step again, only what the steps above it do not tell', () => {
+  const phone = { name: 'Phone', width: 390, height: 844 };
+  const comment = (change, scenarios = results().scenarios) => {
+    const built = buildModel({ results: { ...results(), scenarios }, config, requirements, staticFlows });
+    const files = change(built.flows[0].scenarios).map((name) => ({ path: `screens/${name}.png`, kind: 'screenshot', bytes: 10, description: name }));
+    return commentSections(built, files, { images: 'inline' }).join('\n\n');
+  };
+  const show = (step, name) => {
+    step.shot = { outFile: `screens/${name}.png`, attach: true };
+    return name;
+  };
+
+  // One picture under its steps needs no words. A step that failed is named: the text above does not say it.
+  const alone = comment(([paid, declined]) => [show(paid.steps[2], 'done'), show(declined.steps[2], 'declined')]);
+  assert.match(alone, /```\n\n\[image: done\.png\]\n\n#### Scenario 2/);
+  assert.match(alone, /\[image: declined\.png\] Fails: Then I see why it failed\n/);
+
+  // The same scenario at two screen sizes.
+  const [paid] = results().scenarios;
+  const sizes = comment(([desktop, small]) => [show(desktop.steps[2], 'desktop'), show(small.steps[2], 'phone')], [paid, { ...paid, viewport: phone }]);
+  assert.match(sizes, /\[image: desktop\.png\] Desktop\n\n\[image: phone\.png\] Phone\n/);
+  const both = comment(
+    ([desktop, small]) => [show(desktop.steps[0], 'start'), show(desktop.steps[2], 'desktop'), show(small.steps[2], 'phone')],
+    [paid, { ...paid, viewport: phone }],
+  );
+  assert.match(both, /\[image: start\.png\] Desktop, step 1\n\n\[image: desktop\.png\] Desktop, step 3\n\n\[image: phone\.png\] Phone, step 3\n/);
+
+  // Steps are counted in the text the picture is under, so the shared start is not counted again.
+  const shared = comment(
+    ([first]) => [show(first.steps[0], 'start'), show(first.steps[1], 'pay'), show(first.steps[2], 'done')],
+    results().scenarios.slice(0, 2),
+  );
+  assert.match(shared, /Background:\n  Given I am on the payment step\n```\n\n\[image: start\.png\]\n/);
+  assert.match(shared, /\[image: pay\.png\] Step 1\n\n\[image: done\.png\] Step 2\n/);
+});
+
+test('a video has its place in the comment as well, and is then not listed again', () => {
+  const comment = (videos, images) => {
+    const built = model();
+    const flow = built.flows[0];
+    const files = [{ path: 'handoff.html', kind: 'page', bytes: 10, description: 'The page' }];
+    if (videos === 'flow') {
+      flow.videos = [{ file: 'videos/checkout.desktop.mp4', viewportLabel: 'Desktop, 1440 × 900', seconds: 75 }];
+      flow.scenarios.forEach((item, index) => (item.chapter = { file: 'videos/checkout.desktop.mp4', index: 0, start: index * 20 }));
+      files.push({ path: 'videos/checkout.desktop.mp4', kind: 'video', bytes: 10, description: 'Walkthrough' });
+    } else {
+      flow.scenarios[0].videoFile = 'videos/paid.desktop.webm';
+      files.push({ path: 'videos/paid.desktop.webm', kind: 'video', bytes: 10, description: 'Video of "Payment succeeds"' });
+    }
+    return commentSections(built, files, { images }).join('\n\n');
+  };
+
+  const walkthrough = comment('flow', 'inline');
+  assert.match(walkthrough, /### Scenarios: Checkout\n\nWalkthrough video \(Desktop, 1440 × 900\):\n\n\[video: checkout\.desktop\.mp4\]\n\n- 0:00 Scenario 1: Payment succeeds\n- 0:20 Scenario 2/);
+  assert.match(walkthrough, /### Files\n\n- handoff\.html \(10 B\): The page$/);
+  assert.match(comment('scenario', 'inline'), /```\n\n\[video: paid\.desktop\.webm\]\n/);
+
+  // Files that are only attached are named, as before.
+  const attached = comment('flow', 'attached');
+  assert.match(attached, /Walkthrough video \(Desktop, 1440 × 900\): checkout\.desktop\.mp4\n- 0:00 Scenario 1/);
+  assert.match(attached, /- checkout\.desktop\.mp4 \(10 B\): Walkthrough$/);
+  assert.doesNotMatch(attached, /\[video: /);
+
+  const both = comment('flow', 'both');
+  assert.match(both, /\[video: checkout\.desktop\.mp4\]/);
+  assert.match(both, /- checkout\.desktop\.mp4 \(10 B\): Walkthrough$/);
 });
 
 test('sections named in "omit" are left out of the comment and the page', async () => {
@@ -678,9 +745,9 @@ test('sections named in "omit" are left out of the comment and the page', async 
   assert.match(text, /### Requirements/);
   assert.match(text, /#### Scenario 1: /);
 
-  built.meta.omit = [...omit, 'checklist'];
+  built.meta.omit = omit;
   const html = renderPage(built, { flowImage: null, files });
-  for (const id of ['states', 'assumed', 'questions', 'files', 'checklist']) {
+  for (const id of ['states', 'assumed', 'questions']) {
     assert.doesNotMatch(html, new RegExp(`<section id="${id}"`));
     assert.doesNotMatch(html, new RegExp(`href="#${id}"`), `nothing links to ${id}`);
   }

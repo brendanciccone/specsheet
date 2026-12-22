@@ -58,7 +58,7 @@ handoff files. No model is involved in a run.
 The skill is the only thing the user installs. You set up the rest, in the project that
 holds the design, before step 1.
 
-This skill needs Specsheet 0.5.1 or later.
+This skill needs Specsheet 0.5.2 or later.
 
 1. Run `npx --no specsheet version`. Write it exactly so: `npx` keeps `--version` for
    itself and prints its own.
@@ -127,10 +127,10 @@ Then ask once, in one message, with the likely answers filled in:
 > The prototype runs at http://localhost:3000 and you start it. It needs nothing else.
 > For the ticket: every section except "To be aware of", which the attached handoff page
 > opens with. If open questions are left at the end, I'll ask then whether they go in.
-> Pictures in the comment, under the scenario each belongs to. Attached: the handoff page,
-> the video and the feature file.
-> I'll post the comment with the pictures in place and attach the files. If Jira refuses
-> the upload, I'll post the text and give you the files to drag in.
+> In the comment: the video, and the pictures under the scenario each belongs to.
+> Attached: the handoff page and the feature file.
+> I'll upload them all. If Jira refuses, I'll post the text and give you the files to
+> drag in.
 > Confirm or change?
 
 - **Screen size** comes from this ticket's design: frame sizes in Figma, Paper or Claude
@@ -159,8 +159,8 @@ Then ask once, in one message, with the likely answers filled in:
   `webServer` stays `null`, and any other address it needs goes in `servers`. See "A
   prototype that runs somewhere else" in
   [reference/starting-points.md](reference/starting-points.md).
-- **What goes to the ticket.** Which sections, whether the pictures sit in the comment
-  or are attached, and which files go with it. The defaults are the ones in the message
+- **What goes to the ticket.** Which sections, whether pictures and videos sit in the
+  comment or are attached, and which files go with it. The defaults are the ones in the message
   above. See "What goes to the ticket" in [reference/jira.md](reference/jira.md) for the
   settings. Ask this once, here, and not again at the end. Open questions are the
   exception: there are none yet, so step 11 asks about them. Until then keep `questions`

@@ -22,7 +22,6 @@ handoff/HELP-12/
   "data": "mock",
   "format": "gherkin",
   "hide": [".tsqd-open-btn-container"],
-  "omit": ["checklist"],
   "comment": { "omit": ["findings", "questions", "ticketLink"], "images": "inline" }
 }
 ```
@@ -42,9 +41,9 @@ handoff/HELP-12/
 | `viewports` | One or two screen sizes. Add `"mobile": true` for a phone, and `"scale": 2` for sharper screenshots |
 | `data` | `mock` or `real` |
 | `format` | `gherkin` or `checklist`: which one appears in the ticket text |
-| `omit` | Optional. Sections left out of the page and the comment alike: any of `findings` (the "To be aware of" list), `requirements`, `notes` (the decisions under the requirements), `flow`, `scenarios`, `checklist`, `states`, `assumed`, `questions`, `files`, `ticketLink` (the ticket line of the summary). A name that is not one of these stops the run |
+| `omit` | Optional. Sections left out of the page and the comment alike, for example `["states"]`: any of `findings` (the "To be aware of" list), `requirements`, `notes` (the decisions under the requirements), `flow`, `scenarios`, `states`, `assumed`, `questions`, `files` (the comment's list of attached files), `ticketLink` (the ticket line of the summary). A name that is not one of these stops the run |
 | `comment.omit` | Optional. Sections left out of the ticket comment. Defaults to `["findings", "questions", "ticketLink"]`. The page still shows them, except `questions`: the page goes to the ticket with the comment, so the open questions are in both or in neither. Take `questions` out of the list when the user says they go in. `[]` puts everything in the comment |
-| `comment.images` | Optional. Where the user flow and the screenshots go in the comment. `inline` (the default): each has a line that marks its place, under the heading or the scenario it belongs to. `attached`: they are named in the list of files. `both`: both |
+| `comment.images` | Optional. Where the user flow, the screenshots and the videos go in the comment. `inline` (the default): each has a line that marks its place, under the heading or the scenario it belongs to. `attached`: they are named in the list of files. `both`: both |
 | `comment.attach` | Optional. Which files go to the ticket: any of `page`, `flow`, `screenshots`, `videos`, `features`. Defaults to all five |
 | `videos` | `flow` (one walkthrough video per flow, the default), `scenario` (one per scenario) or `none`. With `none` nothing is recorded, so choosing videos later needs a new run |
 | `browser` | Optional. `chromium` (the default: the browser Playwright downloads), or `chrome` or `msedge` to use one already on the computer, for when that download is blocked |
@@ -93,9 +92,9 @@ each. The handoff prints it once. Leave it empty when there is none.
 | `screens/` | One full-page screenshot per screen, state and screen size, taken from the top of the page, so a header that sticks to the top of the window is at the top of the picture |
 | `videos/` | One captioned walkthrough video per flow and screen size, every scenario in order, or one video per scenario, as set by `videos`. One per flow needs `ffmpeg`; without it the program writes one per scenario and says so. Each scenario opens on a card with its number and name. Each step's caption comes up first, then the step is done at the speed of a person, with a pointer that moves to each control: scrolling, typing, clicking. The page also scrolls to what a step checks, so the result is on screen. A page opened by its address, Back and a reload are named in a small sign at the top, so the page is not seen to jump by itself. A wait of two seconds or more for a page to open is cut, with a moment kept either side |
 | `features/` | One Gherkin feature file per flow, for QA to import. Steps that every scenario opens with are written once, as a `Background` |
-| `checklist.md` | The acceptance checklist |
-| `comment.md` | The text for the Jira comment, word for word. `comment-2.md` and so on when it does not fit in one. Each scenario has its own heading, with its steps and then its pictures. A line `[image: name.png]` marks where a picture goes. A file is named as the ticket will list it, without its folder |
-| `manifest.json` | Every file that goes to the ticket, with its size, and `inline: true` on each picture that has a place in the comment. Also the run's counts, `images` and the sections left out |
+| `checklist.md` | The acceptance checklist: every scenario as a box to tick, with its steps. The page does not repeat it |
+| `comment.md` | The text for the Jira comment, word for word. `comment-2.md` and so on when it does not fit in one. Each scenario has its own heading, with its steps and then its pictures. A line `[image: name.png]` or `[video: name.mp4]` marks where that file goes. Any words after it say what the steps above do not: which step a picture shows when there are several, the screen size when there are two, or the step that failed. A file is named as the ticket will list it, without its folder |
+| `manifest.json` | Every file that goes to the ticket, with its size, and `inline: true` on each picture and video that has a place in the comment. Also the run's counts, `images` and the sections left out |
 | `findings.txt` | The findings from the last run, including any stretch of a video with nothing on screen or nothing changing |
 | `results.json` | The raw results every other file is built from |
 

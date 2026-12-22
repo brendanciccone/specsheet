@@ -9,7 +9,7 @@ import { readStaticFlows } from '../check.js';
 import { fingerprint, readJson, slug, writeFile } from '../util.js';
 import { featureText } from './gherkin.js';
 import { FIT_LABELS, renderFlowSvg } from './graph.js';
-import { checklistMarkdown, commentSections, fileName, imageMarker, splitComment } from './markdown.js';
+import { checklistMarkdown, commentSections, fileName, hasPlace, splitComment } from './markdown.js';
 import { buildModel, formatFindings } from './model.js';
 import { renderPage } from './page.js';
 
@@ -530,9 +530,8 @@ export async function build(dir, { png = true, videos, log = () => {} } = {}) {
   const comments = splitComment(sections, config.commentLimit);
   // A picture that has its place in the text is uploaded to be shown there. With every
   // picture inline, one that found no place, because its section is left out, is not sent.
-  const placed = sections.join('\n');
   const attachments = offered
-    .map((file) => ({ ...file, inline: ['screenshot', 'flow'].includes(file.kind) && placed.includes(imageMarker(file.path)) }))
+    .map((file) => ({ ...file, inline: hasPlace(file, sections) }))
     .filter((file) => file.inline || config.comment.images !== 'inline' || !(file.kind === 'screenshot' || file.path === 'flow.png'))
     .map(({ attach, ...file }) => file);
   const commentFiles = comments.map((text, index) => {
@@ -553,7 +552,7 @@ export async function build(dir, { png = true, videos, log = () => {} } = {}) {
         counts: model.counts,
         comment: commentFiles,
         commentLimit: config.commentLimit,
-        // "inline": each picture has a line in the comment that marks its place.
+        // "inline": each picture and video has a line in the comment that marks its place.
         images: config.comment.images,
         omitted: omit,
         attachments,

@@ -91,8 +91,8 @@ videos, a Gherkin feature file per flow, the checklist and the text for a Jira c
 What appears is yours to choose in `specsheet.config.json`. `omit` leaves sections out of
 the page and the comment, and `comment` sets what the ticket gets: the sections it leaves
 out (the "To be aware of" list and the ticket's own key, unless you say otherwise), whether
-the pictures are marked in place in the text or listed as files, and which files go with
-it. Open questions are on the page and in the comment, or in neither: Claude asks you, and
+pictures and videos are marked in place in the text or listed as files, and which files go
+with it. Open questions are on the page and in the comment, or in neither: Claude asks you, and
 leaves them out until you say. `hide` takes CSS selectors for dev-only overlays that should
 be in no screenshot or video. Each file is described under
 [out/](../skills/specsheet/reference/files.md#out) in the skill's file reference.
@@ -125,14 +125,13 @@ one.
 
 The program never talks to Jira. Claude posts through the Jira connection you already
 have: it shows the comment word for word and the files, waits for your yes every time, and
-posts a comment instead of editing the ticket. Where the connection cannot upload files,
-it posts the text, with a line marking where each picture goes, and you drag the files in. With no Jira connection, paste
-`comment.md` and attach the files yourself.
+posts a comment instead of editing the ticket. The pictures and the video go into the
+comment itself, at the scenarios they show. Where the connection cannot upload files, it
+posts the text, with a line marking where each one goes, and you drag the files in. With
+no Jira connection, paste `comment.md` and attach the files yourself.
 
 ## Known limits
 
-- **Not tried on a real ticket.** Posting through a Jira connection, uploading videos,
-  and placing screenshots inline in a comment are untested.
 - **Only the Claude Code starting point has been run.** The skill covers Claude Design,
   Paper and Figma, but no design from those tools has been through it yet.
 - **Scenario files must use plain quoted strings** for titles, screens, states and

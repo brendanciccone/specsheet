@@ -108,8 +108,16 @@ test('flows and scenarios whose names make the same slug never share a file', as
 
     const listed = built.files.map((file) => file.path);
     assert.equal(new Set(listed).size, listed.length, 'no file is listed twice');
-    const attached = JSON.parse(fs.readFileSync(path.join(out, 'manifest.json'), 'utf8')).attachments.map((file) => file.path);
+    const attachments = JSON.parse(fs.readFileSync(path.join(out, 'manifest.json'), 'utf8')).attachments;
+    const attached = attachments.map((file) => file.path);
     assert.equal(new Set(attached).size, attached.length, 'no attachment is listed twice');
+
+    // Each picture and each video has its place in the comment, once, and nothing else has.
+    const comment = fs.readFileSync(path.join(out, 'comment.md'), 'utf8');
+    const placed = [...comment.matchAll(/^\[(?:image|video): ([^\]]+)\]/gm)].map((match) => match[1]).sort();
+    assert.deepEqual(placed, attachments.filter((file) => file.inline).map((file) => file.name).sort());
+    assert.deepEqual([...new Set(attachments.filter((file) => file.inline).map((file) => file.kind))].sort(), ['screenshot', 'video']);
+    assert.deepEqual([...new Set(attachments.filter((file) => !file.inline).map((file) => file.kind))].sort(), ['feature', 'flow', 'page']);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

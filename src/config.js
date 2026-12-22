@@ -25,9 +25,12 @@ const WARN_AT_HELP = `${CONFIG_FILE}: "warnAt" takes a number, or "scenarios", "
  * "notes" the decisions under the requirements, and "ticketLink" the ticket line of the
  * summary.
  */
-export const SECTIONS = ['findings', 'requirements', 'notes', 'flow', 'scenarios', 'checklist', 'states', 'assumed', 'questions', 'files', 'ticketLink'];
+export const SECTIONS = ['findings', 'requirements', 'notes', 'flow', 'scenarios', 'states', 'assumed', 'questions', 'files', 'ticketLink'];
 
-/** Where a picture goes in the ticket comment: in its place in the text, in the list of files, or both. */
+/** Sections of earlier versions. A config that leaves one out still works. */
+const PAST_SECTIONS = ['checklist'];
+
+/** Where pictures and videos go in the ticket comment: in their place in the text, in the list of files, or both. */
 export const IMAGE_MODES = ['inline', 'attached', 'both'];
 
 /** The kinds of file that can go to the ticket with the comment, as the config names them. */
@@ -94,10 +97,10 @@ const list = (value) => Array.isArray(value) && value.every((item) => typeof ite
 
 function sectionList(value, key) {
   if (value === undefined || value === null) return null;
-  if (!list(value) || value.some((name) => !SECTIONS.includes(name))) {
+  if (!list(value) || value.some((name) => !SECTIONS.includes(name) && !PAST_SECTIONS.includes(name))) {
     throw new Error(`${CONFIG_FILE}: "${key}" is a list of sections to leave out. The sections are ${SECTIONS.join(', ')}.`);
   }
-  return [...new Set(value)];
+  return [...new Set(value)].filter((name) => SECTIONS.includes(name));
 }
 
 /** The "comment" block of the config with every setting filled in. */
