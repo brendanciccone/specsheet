@@ -58,7 +58,7 @@ handoff files. No model is involved in a run.
 The skill is the only thing the user installs. You set up the rest, in the project that
 holds the design, before step 1.
 
-This skill needs Specsheet 0.5.2 or later.
+This skill needs Specsheet 0.6.0 or later.
 
 1. Run `npx --no specsheet version`. Write it exactly so: `npx` keeps `--version` for
    itself and prints its own.
