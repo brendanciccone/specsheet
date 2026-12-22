@@ -89,10 +89,10 @@ test('a screen and state that several flows show has one picture, and all of the
   const viewports = [{ name: 'Desktop', width: 1440, height: 900 }, { name: 'Phone', width: 390, height: 844 }];
   fs.mkdirSync(path.join(out, '.run'), { recursive: true });
   writeConfig(dir, { title: 'Account', viewports, videos: 'none' });
-  // Two flows that open on the same page. What is given is added to the opening step of each.
+  // Two flows that open on the same page. What is given is added to the opening step of each, for all sizes or by size.
   const handoff = async (signUp, signIn) => {
     writeResults(dir, [['sign-up', signUp], ['sign-in', signIn]].flatMap(([flow, opening]) => viewports.map((viewport) => {
-      const steps = [{ title: 'Given I am on the start page', state: 'ready', ...opening }, { title: 'Then I am in', state: flow }];
+      const steps = [{ title: 'Given I am on the start page', state: 'ready', ...(opening[viewport.name] ?? opening) }, { title: 'Then I am in', state: flow }];
       return ran('It works', flow, steps.map((step, index) => {
         const screenshot = path.join('.run', `${flow}-${index}.${viewport.name}.png`);
         // A picture that says whose it is.
@@ -133,6 +133,7 @@ test('a screen and state that several flows show has one picture, and all of the
   assert.deepEqual((await handoff({ checks: 0 }, { attach: false })).sent, [...ready, ...rest]);
   assert.deepEqual(ready.map(picture), ['sign-up, ready, Desktop', 'sign-up, ready, Phone']);
   assert.deepEqual((await handoff({ attach: false }, { attach: false })).sent, rest);
+  assert.deepEqual((await handoff({ Desktop: {}, Phone: { attach: false } }, { attach: false })).sent, [ready[0], ...rest], 'each size by itself');
 });
 
 test('the page writes the scenarios out once, and names the files made with it', async (t) => {

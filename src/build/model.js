@@ -200,10 +200,6 @@ export function buildModel({ results, config, requirements, openQuestions = [], 
       screen.states.push({ name: entry.state, declared: false, status: 'failing', reason: null, shots: [] });
     }
     flow.screens = [...screens.values()];
-    // A state's screenshot goes to the ticket unless every step that shows it says not to.
-    for (const screen of flow.screens) {
-      for (const state of screen.states) state.attach = !state.shots.length || state.shots.some((shot) => shot.attach !== false);
-    }
   }
 
   const allScenarios = flows.flatMap((flow) => flow.scenarios);

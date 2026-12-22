@@ -359,7 +359,7 @@ export async function build(dir, { png = true, videos, log = () => {} } = {}) {
     fs.copyFileSync(best.file, target);
     canonical.set(key, `screens/${name}`);
     if (viewport.name === config.viewports[0].name) for (const state of states) state.outFile = `screens/${name}`;
-    add(target, `${screen.name}, ${states[0].name} (${viewport.name}, ${viewport.width} × ${viewport.height})`, 'screenshot', { attach: states.some((state) => state.attach) });
+    add(target, `${screen.name}, ${states[0].name} (${viewport.name}, ${viewport.width} × ${viewport.height})`, 'screenshot', { attach: best.attach });
   }
 
   // Point every step's screenshot at its file, and keep the screenshots of failed steps.

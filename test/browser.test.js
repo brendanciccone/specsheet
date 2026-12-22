@@ -10,7 +10,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { folder } from './helpers.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -125,5 +125,19 @@ test('a run names what is missing, and passes no step that did not finish', { sk
   assert.match(said, /failed outside their steps[^\n]*\n  - Contact \/ Between the steps [^\n]*\n(?: {6}[^\n]*\n)*? {6}Locator: getByText\('Nowhere to be seen'\)/);
   assert.match(said, /Run: 2 of 9 scenarios passed/);
   // The step after a failed one has not run, and is not said to have.
-  assert.match(fs.readFileSync(path.join(dir, 'handoff', 'out', 'handoff.html'), 'utf8'), /it was sent <em class="flag warn">\(Did not run\)<\/em>/);
+  const handoff = path.join(dir, 'handoff', 'out', 'handoff.html');
+  assert.match(fs.readFileSync(handoff, 'utf8'), /it was sent <em class="flag warn">\(Did not run\)<\/em>/);
+
+  // A box in the drawing opens its screenshot with either key that presses a button.
+  const { chromium } = await import('@playwright/test');
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.goto(pathToFileURL(handoff).href);
+  for (const key of ['Enter', 'Space']) {
+    await page.locator('.flow-node[role]').first().press(key);
+    assert.match(await page.locator('dialog img').getAttribute('src'), /^data:image\/png/, key);
+    assert.ok(await page.locator('dialog[open]').isVisible(), key);
+    await page.keyboard.press('Escape');
+  }
 });

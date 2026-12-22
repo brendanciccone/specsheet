@@ -60,10 +60,11 @@ changed, or from an older version of the program. Then read two files in
 - `manifest.json` lists every file that goes to the ticket, with its size, and marks the
   pictures and videos that have a place in the comment (`inline`).
 
-Look on the ticket for an earlier post of this handoff: a comment that starts with
-"Design handoff:" and the same title. If there is one, say in the preview that this one
-replaces it, that Jira then deletes the pictures and videos in it, and that its page and
-feature files stay attached until the user deletes them.
+Look on the ticket for an earlier post of this handoff: a comment that opens with
+"Design handoff:" and the same title. A long one is several comments, each starting with
+its number, such as "Part 1 of 2": they all belong to it. If there is one, say in the
+preview that this one replaces it, that Jira then deletes the pictures and videos in it,
+and that its page and feature files stay attached until the user deletes them.
 
 Show the user the comment exactly as it will be posted, word for word, the first time
 and every time it changes. Do not summarise it. A line such as
@@ -127,12 +128,14 @@ show the new text.
    known on the ticket by its name alone, which is how the comment names it.
 2. **Post the text as a new comment,** with each picture and video itself where its
    `[image: ...]` or `[video: ...]` line stands. Any words after it are its caption. Every
-   other word stays as it is in `comment.md`. Never edit the ticket's description: it is
-   the PM's text, and editing it through a connection can strip images embedded in it.
-3. **Read the comment back** and check that no picture or video is missing from it.
-4. **Cut the earlier comment down,** if there is one, to "Replaced by a newer handoff on
-   this ticket." Jira deletes the pictures and videos in it for good, so when it has any,
-   wait until the new comment has all of its own. Until then leave it, and tell the user.
+   other word stays as it is in `comment.md`. If there is a `comment-2.md`, post every
+   part, each as its own comment. Never edit the ticket's description: it is the PM's
+   text, and editing it through a connection can strip images embedded in it.
+3. **Read it back,** every part, and check that no picture or video is missing.
+4. **Cut the earlier comment down,** and every part of it, if there is one, to "Replaced
+   by a newer handoff on this ticket." Jira deletes the pictures and videos in it for
+   good, so when it has any, wait until the new one is complete, with all of its own.
+   Until then leave it, and tell the user.
 5. **Change nothing else.** Do not move the ticket to another status, reassign it, or
    edit its fields.
 

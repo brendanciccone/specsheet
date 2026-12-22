@@ -235,7 +235,7 @@ const SCRIPT = `
   onClick('figure img', function (image) { show(image.src); });
   onClick('.drawing', function (_, event) { showDrawing(event.target); });
   document.addEventListener('keydown', function (event) {
-    if (event.key !== 'Enter' || !event.target.matches('.flow-node')) return;
+    if (!['Enter', ' '].includes(event.key) || !event.target.matches('.flow-node')) return;
     event.preventDefault(); // or the same key press closes the picture again
     showDrawing(event.target);
   });

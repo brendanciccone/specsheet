@@ -859,19 +859,6 @@ test('the config: sections and files for the ticket are checked', (t) => {
   assert.equal(sourceLabel(null), 'Not stated');
 });
 
-test('a state is kept from the ticket only when every step that shows it says so', () => {
-  const run = results();
-  run.scenarios[0].steps[0].screenshot = '/a.png';
-  run.scenarios[0].steps[0].attach = false;
-  run.scenarios[1].steps[0].screenshot = '/b.png';
-  run.scenarios[0].steps[2].screenshot = '/c.png';
-  run.scenarios[0].steps[2].attach = false;
-  const built = buildModel({ results: run, config, requirements, staticFlows });
-  const state = (screen, name) => built.flows[0].screens.find((item) => item.name === screen).states.find((item) => item.name === name);
-  assert.equal(state('checkout/payment', 'ready').attach, true, 'another scenario still wants it');
-  assert.equal(state('checkout/done', 'loaded').attach, false);
-});
-
 test('the video: a long wait for a page is cut, with a moment kept either side', () => {
   // A quick page is left as it loaded.
   assert.deepEqual(loadCuts([{ waits: [[1000, 2500]] }]), []);
