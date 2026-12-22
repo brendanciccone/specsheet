@@ -710,13 +710,13 @@ test('a picture in the comment never says its step again, only what the steps ab
   const oneFails = comment(([, small]) => [show(small.steps[2], 'phone')], [paid, failed]);
   assert.match(oneFails, /```\n\n\[image: phone\.png\] iPhone 15, fails: Then I see my order confirmation\n/);
 
-  // The text has the steps of the first size. A step only the other size has is named, and the ones after it keep their line.
+  // The text has the steps of the first size. From a step that only the other size has, its steps are named, not counted.
   const menu = { ...paid, viewport: phone, steps: [paid.steps[0], step('When I open the menu', 'checkout/payment', 'ready'), ...paid.steps.slice(1)] };
   const extra = comment(
-    ([desktop, small]) => [show(desktop.steps[2], 'desktop'), show(small.steps[1], 'menu'), show(small.steps[2], 'pay'), show(small.steps[3], 'phone')],
+    ([desktop, small]) => [show(desktop.steps[2], 'desktop'), show(small.steps[0], 'start'), show(small.steps[1], 'menu'), show(small.steps[3], 'phone')],
     [paid, menu],
   );
-  assert.match(extra, /\] Desktop, step 3\n\n\[image: menu\.png\] Phone, extra step: When I open the menu\n\n\[image: pay\.png\] Phone, step 2\n\n\[image: phone\.png\] Phone, step 3\n/);
+  assert.match(extra, /\] Desktop, step 3\n\n\[image: start\.png\] Phone, step 1\n\n\[image: menu\.png\] Phone, step: When I open the menu\n\n\[image: phone\.png\] Phone, step: Then I see my order confirmation\n/);
 
   // Steps are counted in the text the picture is under, so the shared start is not counted again.
   const shared = comment(
@@ -750,6 +750,47 @@ test('a shared start that fails in some scenarios is shown under those, and once
   assert.deepEqual(opening([1]), ['Background', 'ready', 'Scenario 1', `failed-1${fails}`, 'Scenario 2', 'Scenario 3']);
   assert.deepEqual(opening([2]), ['Background', 'ready', 'Scenario 1', 'Scenario 2', `failed-2${fails}`, 'Scenario 3']);
   assert.deepEqual(opening([1, 2, 3]), ['Background', `failed-1${fails}`, 'Scenario 1', 'Scenario 2', 'Scenario 3']);
+});
+
+test('every failure in a shared start has its picture, also when each scenario fails somewhere else', () => {
+  const sizes = [{ name: 'Desktop', width: 1440, height: 900 }, { name: 'Phone', width: 390, height: 844 }];
+  // For each scenario and size, the step it stops at: 1 or 2 of the start, or 0 when it passes.
+  const pictures = (stops) => {
+    const titles = ['Given I am on the payment step', 'And I have a card', 'Then I see it'];
+    const scenarios = Object.entries(stops).flatMap(([title, at]) => at.map((stop, size) => {
+      const steps = titles.map((text, index) => step(text, 'checkout/payment', `state-${index}`, stop && index + 1 >= stop ? { status: index + 1 === stop ? 'failed' : 'not-run' } : {}));
+      return { ...scenario(title, [], steps, stop ? 'failed' : 'passed'), viewport: sizes[size] };
+    }));
+    const built = buildModel({ results: { ...results(), scenarios }, config, requirements: [], staticFlows: [] });
+    const files = [];
+    for (const item of built.flows[0].scenarios) {
+      for (const [index, one] of item.steps.entries()) {
+        // Where a step works, every scenario has the same picture of it. A failure has one of its own.
+        if (one.status !== 'not-run') one.shot = { outFile: `screens/${one.status === 'failed' ? `${item.title}-fails` : 'ok'}-${index + 1}-${item.viewport.name}.png`, attach: true };
+        if (one.shot) files.push({ path: one.shot.outFile, kind: 'screenshot', bytes: 10, description: '' });
+      }
+    }
+    const text = commentSections(built, files, { images: 'inline', omit: ['findings', 'requirements', 'states', 'questions'] }).join('\n\n');
+    return [...text.matchAll(/^(?:(Background):|#### (Scenario \d).*|\[image: (.*)\.png\](.*))$/gm)].map((match) => match[1] ?? match[2] ?? match[3] + match[4]);
+  };
+  // One stops at the first step and the other at the second, so neither step fails in both.
+  assert.deepEqual(pictures({ A: [1], B: [2] }), [
+    'Background', 'ok-1-Desktop Step 1',
+    'Scenario 1', 'A-fails-1-Desktop Fails: Given I am on the payment step',
+    'Scenario 2', 'B-fails-2-Desktop Fails: And I have a card',
+  ]);
+  // One stops on the desktop and the other on the phone. Each size shows the start from the one where it works.
+  assert.deepEqual(pictures({ A: [1, 0], B: [0, 1] }), [
+    'Background', 'ok-1-Desktop Desktop, step 1', 'ok-2-Desktop Desktop, step 2', 'ok-1-Phone Phone, step 1', 'ok-2-Phone Phone, step 2',
+    'Scenario 1', 'A-fails-1-Desktop Desktop, fails: Given I am on the payment step', 'ok-3-Phone Phone, step 1',
+    'Scenario 2', 'ok-3-Desktop Desktop, step 1', 'B-fails-1-Phone Phone, fails: Given I am on the payment step',
+  ]);
+  // Both stop at the same step on the phone, which is said once.
+  assert.deepEqual(pictures({ A: [0, 1], B: [0, 1] }), [
+    'Background', 'ok-1-Desktop Desktop, step 1', 'ok-2-Desktop Desktop, step 2', 'A-fails-1-Phone Phone, fails: Given I am on the payment step',
+    'Scenario 1', 'ok-3-Desktop Desktop',
+    'Scenario 2',
+  ]);
 });
 
 test('a video has its place in the comment as well, and is then not listed again', async () => {

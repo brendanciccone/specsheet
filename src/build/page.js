@@ -655,6 +655,8 @@ const SCRIPT = `
     });
     // After the screenshots shown earlier are back, so their buttons go too.
     clone.querySelectorAll('.no-copy').forEach(function (node) { node.remove(); });
+    // A link to a place on this page, or to a file beside it, leads nowhere from a copy.
+    clone.querySelectorAll('a:not([href^="http"])').forEach(function (link) { link.replaceWith(link.textContent); });
     if (!withImages) {
       clone.querySelectorAll('figure').forEach(function (figure) {
         var note = document.createElement('p');

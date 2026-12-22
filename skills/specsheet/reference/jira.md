@@ -119,7 +119,8 @@ text there as well, so the user can read it at full width.
 
 Ask every time, including when you are updating an earlier post. If the user wants a
 section gone, change the setting and build again. To leave a picture out, set the step's
-`attach` and repeat the final run: a build uses the last one. Then show the new text.
+`attach` and repeat the final run: a build uses the last one. The page and the videos still
+show that screen, so say that. Then show the new text.
 
 ## Posting
 

@@ -242,37 +242,31 @@ export function filesMarkdown(files) {
 }
 
 /**
- * The pictures of a scenario, each as a line that marks its place. `runs` is the scenario at
- * each screen size, and `from` and `to` say which of its steps are in the text just above. A
- * picture is marked once in a comment: `seen` holds the ones already placed. With `early`, a
- * step before `from` is shown too when it failed.
+ * The pictures of some steps, each as a line that marks its place. Every step comes with its
+ * screen size and its line in the scenario's text, counted from 1, or 0 when it has none. The
+ * text just above the pictures starts after line `skip` and ends at line `last`. A picture is
+ * marked once in a comment: `seen` holds the ones already placed.
  *
  * The steps are written above the pictures, so a caption does not say them again. It says
  * what cannot be told from the text: which step a picture shows when it is not the last one,
- * the screen size when there is more than one, and which step failed. The text has the steps
- * of the first screen size, so a step that only another size has is given in words.
+ * the screen size when there is more than one, and which step failed.
  */
-function pictureLines(runs, { from = 0, to, early = false } = {}, marker, seen) {
-  const text = runs[0].steps.slice(from, to).map((step) => step.title);
+function pictureLines(steps, { skip = 0, last, sizes }, marker, seen) {
   const pictures = [];
-  for (const run of runs) {
-    for (const [index, step] of run.steps.slice(0, to).entries()) {
-      const failed = step.status === 'failed';
-      if (index < from && !(early && failed)) continue;
-      const file = step.shot?.outFile;
-      const place = file && !seen.has(file) ? marker(file) : null;
-      if (!place) continue;
-      seen.add(file);
-      const line = text[index - from] === step.title ? index - from : text.indexOf(step.title);
-      pictures.push({ place, number: line + 1, title: step.title, size: run.viewport?.name, failed });
-    }
+  for (const { step, size, line } of steps) {
+    const file = step.shot?.outFile;
+    const place = file && !seen.has(file) ? marker(file) : null;
+    if (!place) continue;
+    seen.add(file);
+    pictures.push({ place, step, size, line });
   }
-  const numbers = pictures.some((picture) => picture.number !== text.length);
-  const sizes = new Set(runs.map((run) => run.viewport?.name)).size > 1;
-  return pictures.map(({ place, number, title, size, failed }) => {
-    const words = failed ? `fails: ${title}` : number === 0 ? `extra step: ${title}` : numbers ? `step ${number}` : '';
+  const unclear = pictures.some(({ line }) => line !== last);
+  return pictures.map(({ place, step, size, line }) => {
+    let words = '';
+    if (step.status === 'failed') words = `fails: ${step.title}`;
+    else if (unclear) words = line ? `step ${line - skip}` : `step: ${step.title}`;
     // The name of a screen size stays as it was written: "iPhone 15", not "IPhone 15".
-    if (sizes) return `${place} ${[size, words].filter(Boolean).join(', ')}`;
+    if (sizes.length > 1) return `${place} ${[size, words].filter(Boolean).join(', ')}`;
     return words ? `${place} ${words[0].toUpperCase()}${words.slice(1)}` : place;
   });
 }
@@ -293,17 +287,32 @@ export function scenarioBlocks(flow, model, { format = model.meta.format, marker
   // The same scenario at another screen size has pictures of its own.
   const runs = (scenario) => flow.scenarios.filter((other) => other.title === scenario.title);
   const shared = sharedStart(scenarios);
-  // The shared start is shown from a scenario where it works. One where it fails shows that
-  // under its own heading, unless it fails in all of them.
-  const opens = (scenario) => runs(scenario).every((run) => run.steps.slice(0, shared.length).every((step) => step.status !== 'failed'));
-  const opener = scenarios.find(opens);
+  const sizes = [...new Set(flow.scenarios.map((run) => run.viewport?.name))];
+
+  // The text has the steps of the first screen size. From where another size goes its own way,
+  // with a step more or less, its steps have no line in it and are given in words.
+  const allSteps = (scenario) =>
+    runs(scenario).flatMap((run) => {
+      const differs = run.steps.findIndex((step, index) => step.title !== scenario.steps[index]?.title);
+      return run.steps.map((step, index) => ({ step, size: run.viewport?.name, line: differs < 0 || index < differs ? index + 1 : 0 }));
+    });
+  // The shared start is shown once, each step from a scenario where it works. One that fails in
+  // some scenarios only is shown under each of those.
+  const inStart = ({ line }) => line > 0 && line <= shared.length;
+  const start = scenarios.flatMap(allSteps).filter(inStart);
+  const failed = ({ step }) => step.status === 'failed';
+  const failsInSome = (item) => failed(item) && start.some((other) => other.size === item.size && other.line === item.line && !failed(other));
+
   if (shared.length) {
     intro.push(
       format === 'checklist'
         ? ['Every scenario starts with:', ...shared.map((line) => `- ${line}`)].join('\n')
         : '```gherkin\nBackground:\n' + shared.map((line) => `  ${line}`).join('\n') + '\n```',
     );
-    const pictures = pictureLines(runs(opener ?? scenarios[0]), { to: shared.length }, marker, seen);
+    const shown = sizes.flatMap((size) =>
+      shared.map((_, index) => start.find((item) => item.size === size && item.line === index + 1 && item.step.shot?.outFile && !failsInSome(item))),
+    );
+    const pictures = pictureLines(shown.filter(Boolean), { last: shared.length, sizes }, marker, seen);
     if (pictures.length) intro.push(pictures.join('\n\n'));
   }
   blocks.push(intro.join('\n\n'));
@@ -319,7 +328,8 @@ export function scenarioBlocks(flow, model, { format = model.meta.format, marker
       const place = marker(run.videoFile);
       parts.push(place ? `${place}${videos.length > 1 ? ` ${run.viewport.name}` : ''}` : `Video (${run.viewportLabel}): ${fileName(run.videoFile)}`);
     }
-    const pictures = pictureLines(runs(scenario), { from: shared.length, early: Boolean(opener) }, marker, seen);
+    const own = allSteps(scenario).filter((item) => !inStart(item) || failsInSome(item));
+    const pictures = pictureLines(own, { skip: shared.length, last: scenario.steps.length, sizes }, marker, seen);
     if (pictures.length) parts.push(pictures.join('\n\n'));
     blocks.push(parts.join('\n\n'));
   }
