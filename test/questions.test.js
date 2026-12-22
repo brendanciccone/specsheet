@@ -58,7 +58,7 @@ test('open questions are on the page and in the comment, or in neither', async (
 
     const said = questionsNote(silent.model, loadConfig(left));
     assert.match(said, /^1 open question left out of the page and the comment\. Ask the person handing off whether to include it\./);
-    assert.match(said, /set "omit" under "comment" to \["findings","ticketLink"\] in specsheet\.config\.json, then run "specsheet build"\.$/);
+    assert.match(said, /set "omit" under "comment" to \["findings","ticketLink"\] in specsheet\.config\.json, then run "specsheet build <folder>"\.$/);
 
     // The setting it names does what it says.
     const spoken = await filesWithTheQuestion(kept);

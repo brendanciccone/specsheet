@@ -298,7 +298,7 @@ export function questionsNote(model, config) {
   const omit = config.comment.omit.filter((name) => name !== 'questions');
   return (
     `${plural(count, 'open question')} left out of the page and the comment. Ask the person handing off whether to include ${count === 1 ? 'it' : 'them'}.\n` +
-    `To include ${count === 1 ? 'it' : 'them'} in both: set "omit" under "comment" to ${JSON.stringify(omit)} in ${CONFIG_FILE}, then run "specsheet build".`
+    `To include ${count === 1 ? 'it' : 'them'} in both: set "omit" under "comment" to ${JSON.stringify(omit)} in ${CONFIG_FILE}, then run "specsheet build <folder>".`
   );
 }
 

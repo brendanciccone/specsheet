@@ -66,33 +66,54 @@ export function reason(errors, timeout) {
  */
 export function settleSteps(steps, { result, timeout }) {
   const nodes = [];
+  const failures = [];
   walk(result.steps, (node) => {
     if (node.category === 'test.step') nodes.push(node);
+    if (node.error?.message) failures.push(node);
   });
   const { late, others } = whyEnded(result.errors, timeout);
-  // Leave out what a step has already told. What a scenario caught is not among the errors.
-  const told = new Set(steps.map((step) => step.error));
-  const untold = others.filter((item) => !told.has(item.text));
-  const inside = (node) => {
-    const messages = new Set();
-    walk([node], (child) => messages.add(child.error?.message));
-    return untold.filter((item) => item.error.message && messages.has(item.error.message));
-  };
-  // One that no step led to, such as a mistake in a made-up answer to a request.
-  const inSteps = new Set(nodes.flatMap(inside));
-  const stray = untold.find((item) => !inSteps.has(item))?.text;
 
+  // Playwright lists the steps in the order they started. A scenario can have steps of
+  // Playwright's own among them, so go by the name as well.
   let at = -1;
+  const nodeOf = new Map();
   for (const step of steps) {
-    // Playwright lists the steps in the order they started. A scenario can have steps of
-    // Playwright's own among them, so go by the name as well.
     const next = nodes.findIndex((node, index) => index > at && node.title === step.title);
-    const node = next < 0 ? null : nodes[next];
-    if (node) at = next;
+    if (next < 0) continue;
+    nodeOf.set(step, nodes[next]);
+    at = next;
+  }
+
+  // Where an error came from. Two checks can fail with the same words, such as one that the
+  // scenario caught and one after it: the place in the file tells them apart.
+  const sources = ({ message, stack }) => {
+    const same = failures.filter((node) => node.error.message === message);
+    const exact = same.filter((node) => node.error.stack === stack);
+    return new Set(exact.length ? exact : same);
+  };
+  const holds = (node, found) => {
+    let held = false;
+    walk(node ? [node] : [], (child) => (held ||= found.has(child)));
+    return held;
+  };
+  const untold = new Map(steps.map((step) => [step, new Set()]));
+  let stray;
+  for (const { error, text } of others) {
+    const found = sources(error);
+    const from = steps.filter((step) => holds(nodeOf.get(step), found));
+    // Leave out what a step has already told.
+    if ((from.length ? from : steps).some((step) => step.error === text)) continue;
+    for (const step of from) untold.get(step).add(text);
+    // One that no step led to, such as a mistake in a made-up answer to a request.
+    if (!nodes.some((node) => holds(node, found))) stray ??= text;
+  }
+
+  for (const step of steps) {
+    const node = nodeOf.get(step);
     step.checks = node ? countChecks(node) : 0;
     if (step.status === 'failed') continue;
 
-    const own = node ? [...new Set(inside(node).map((item) => item.text))].join('\n') : '';
+    const own = [...untold.get(step)].join('\n');
     if (step.status === 'running') {
       // When the time ran out, add what the step was waiting for. When something else ended the
       // scenario, that is the reason: what the step was doing then only failed because of it.

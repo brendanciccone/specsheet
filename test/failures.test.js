@@ -90,7 +90,7 @@ test('a failed check keeps what the page showed, and drops the log', () => {
 
 const record = (title, extra = {}) => ({ title, status: 'passed', error: null, ...extra });
 const node = (title, steps = [], extra = {}) => ({ category: 'test.step', title, steps, ...extra });
-const check = (message) => ({ category: 'expect', title: 'Expect', steps: [], ...(message ? { error: { message } } : {}) });
+const check = (message, stack) => ({ category: 'expect', title: 'Expect', steps: [], ...(message ? { error: { message, stack } } : {}) });
 const settle = (steps, result) => settleSteps(steps, { result: { status: 'failed', errors: [], steps: [], ...result }, timeout: 30000 });
 
 test('a step that was cut off has failed, and says what it was waiting for', () => {
@@ -169,6 +169,21 @@ test('an error a scenario caught is not held against the step that caught it', (
     steps: [node('When I look for it', [check(NOT_THAT_TEXT)]), node('Then it is there', [check(NOT_THAT_TEXT)])],
   });
   assert.deepEqual(steps.map((step) => step.status), ['passed', 'failed']);
+});
+
+test('two checks that fail with the same words are told apart by where they are', () => {
+  const at = (line) => `${NOT_THAT_TEXT}    at contact.scenario.js:${line}:5`;
+  const errors = (...lines) => lines.map((line) => ({ message: NOT_THAT_TEXT, stack: at(line) }));
+  const tree = [node('When I look for it', [check(NOT_THAT_TEXT, at(5))]), node('Then it is there', [check(NOT_THAT_TEXT, at(9))])];
+  const failed = cleanError(NOT_THAT_TEXT).replace('Error: ', '');
+  const statuses = (second, lines) => settle([record('When I look for it'), record('Then it is there', second)], { errors: errors(...lines), steps: tree }).map((step) => step.status);
+
+  // The first was caught. The second did not stop its step, so the step says nothing itself.
+  assert.deepEqual(statuses({}, [9]), ['passed', 'failed']);
+  // The first did not stop its step, and the second stopped the scenario.
+  assert.deepEqual(statuses({ status: 'failed', error: failed }, [5, 9]), ['failed', 'failed']);
+  // Playwright can write the place in another way, as for a step with "box". The words are enough then.
+  assert.deepEqual(statuses({}, [7]), ['failed', 'failed']);
 });
 
 test("Playwright's own steps in a scenario do not shift the count of checks", () => {
