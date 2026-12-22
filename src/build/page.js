@@ -9,6 +9,7 @@ import {
   ASSUMED_INTRO,
   assumedMarkdown,
   commentSections,
+  fileName,
   problemLines,
   questionDetails,
   questionsMarkdown,
@@ -814,15 +815,23 @@ function shape(viewport) {
   return Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0 ? ` style="--w:${width};--h:${height}"` : '';
 }
 
+/**
+ * A video's name, for the line above its player. It links to the file only when the page does
+ * not carry the video: a page downloaded from a ticket has no videos folder beside it.
+ */
+function videoName(file, carried) {
+  return carried ? escapeHtml(fileName(file)) : `<a href="${escapeHtml(file)}">${escapeHtml(file)}</a>`;
+}
+
 /** The walkthrough videos of a flow: one player per screen size, with the file named beside it. */
 function flowVideosHtml(flow, flowKey) {
   return (flow.videos ?? [])
     .map((video, index) => {
-      const source = videoUri(video.path) || video.file;
+      const carried = videoUri(video.path);
       return (
         `<p class="scenario-meta">Walkthrough video, every scenario in order (${escapeHtml(video.viewportLabel)}, ${clock(video.seconds)}): ` +
-        `<a href="${escapeHtml(video.file)}">${escapeHtml(video.file)}</a></p>` +
-        `<video class="walkthrough no-copy" id="${flowKey}-video-${index}"${shape(video.viewport)} controls preload="metadata" src="${escapeHtml(source)}" ` +
+        `${videoName(video.file, carried)}</p>` +
+        `<video class="walkthrough no-copy" id="${flowKey}-video-${index}"${shape(video.viewport)} controls preload="metadata" src="${escapeHtml(carried || video.file)}" ` +
         `aria-label="${escapeHtml(`Walkthrough video of ${flow.name}`)}" onerror="this.hidden=true"></video>`
       );
     })
@@ -830,9 +839,12 @@ function flowVideosHtml(flow, flowKey) {
 }
 
 function scenarioHtml(scenario, key, manyViewports, flowKey, shown, open) {
+  // The video is carried inside the page. A video too large for that plays from the videos
+  // folder, and its player hides itself if the page has been moved away from that folder.
+  const carried = scenario.videoFile && scenario.videoPath ? videoUri(scenario.videoPath) : null;
   let video = '';
   if (scenario.videoFile) {
-    video = `<a href="${escapeHtml(scenario.videoFile)}">Video: ${escapeHtml(scenario.videoFile)}</a>`;
+    video = `Video: ${videoName(scenario.videoFile, carried)}`;
   } else if (scenario.chapter) {
     // A link that also works with no script: the browser opens the file at this second.
     const second = Math.floor(scenario.chapter.start);
@@ -841,12 +853,9 @@ function scenarioHtml(scenario, key, manyViewports, flowKey, shown, open) {
       `data-video="${flowKey}-video-${scenario.chapter.index}" data-start="${scenario.chapter.start.toFixed(2)}">` +
       `In the video at ${clock(scenario.chapter.start)}</a>`;
   }
-  // The player is left out of copies, where the link above stands in for it. The video
-  // is carried inside the page. A video too large for that plays from the videos folder,
-  // and its player hides itself if the page has been moved away from that folder.
-  const source = scenario.videoFile ? (scenario.videoPath && videoUri(scenario.videoPath)) || scenario.videoFile : null;
-  const player = source
-    ? `<video class="walkthrough no-copy"${shape(scenario.viewport)} controls preload="metadata" src="${escapeHtml(source)}" ` +
+  // The player is left out of copies, where the line above stands in for it.
+  const player = scenario.videoFile
+    ? `<video class="walkthrough no-copy"${shape(scenario.viewport)} controls preload="metadata" src="${escapeHtml(carried || scenario.videoFile)}" ` +
       `aria-label="${escapeHtml(`Video of ${scenario.title}`)}" onerror="this.hidden=true"></video>`
     : '';
   const title = manyViewports ? `${scenario.title} (${scenario.viewport.name})` : scenario.title;

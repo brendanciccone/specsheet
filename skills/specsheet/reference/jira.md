@@ -20,16 +20,12 @@ connection offers. Do not test it by writing to the ticket.
   work: you upload the files, the pictures and videos show in the comment, and the user
   does nothing by hand. The tool may not be in the list you see first. With Atlassian's
   own connection, ask its `discover` tool for "upload an attachment to a Jira issue".
-  A Jira site can still refuse, when the user's account may not attach files through a
-  connection. That is a permission for their Jira admin to give, and it only shows when
-  an upload is tried.
+  A Jira site can still refuse, and that only shows when an upload is tried.
 - **Never build an upload yourself out of a token** (rule 11): no shell command that
   carries one, and no asking the user to paste one. Use an upload tool only when the
   connection has one.
 
-Say what you found in the setup question. With an upload tool: "I'll post the comment
-with the pictures and the video in it, and attach the other files. If Jira refuses, I'll
-post the text and give you the files to drag in." With none: "This connection can post
+Say what you found in the setup question. With no upload tool: "This connection can post
 the comment but cannot upload files. I'll post the text, with a line marking where each
 picture and video goes, and give you the files to drag in. OK?"
 
@@ -66,6 +62,11 @@ changed, or from an older version of the program. Then read two files in
 - `manifest.json` lists every file that goes to the ticket, with its size, and marks the
   pictures and videos that have a place in the comment (`inline`).
 
+Look on the ticket for an earlier post of this handoff: a comment that starts with
+"Design handoff:" and the same title. If there is one, say in the preview that this one
+replaces it, that Jira then deletes the pictures and videos in it, and that its page and
+feature files stay attached until the user deletes them.
+
 Show the user the comment exactly as it will be posted, word for word, the first time
 and every time it changes. Do not summarise it. A line such as
 `[image: 03-help-contact--sent.desktop.png]` or `[video: contact-form.desktop.mp4]` marks
@@ -79,7 +80,7 @@ Ready to post to HELP-12. This is the comment, word for word:
   ...
   [video: contact-form.desktop.mp4]
   ...
-  #### Scenario 1: Message is sent
+  #### Scenario 1: Message is sent (R1, R3)
   ...
   [image: 03-help-contact--sent.desktop.png]
   ...
@@ -117,23 +118,21 @@ In a tool with a canvas or another place to review things, such as Onlook, put t
 text there as well, so the user can read it at full width.
 
 Ask every time, including when you are updating an earlier post. If the user wants a
-section gone or a picture left out, change the setting or the step's `attach` and build
-again, then show the new text.
+section gone, change the setting and build again. To leave a picture out, set the step's
+`attach` and repeat the final run: a build uses the last one. Then show the new text.
 
 ## Posting
 
 1. **Upload the files** in `manifest.json`, if the connection has an upload tool. A file is
    known on the ticket by its name alone, which is how the comment names it.
-2. **Post the text as a comment,** with each picture and video itself where its
+2. **Post the text as a new comment,** with each picture and video itself where its
    `[image: ...]` or `[video: ...]` line stands. Any words after it are its caption. Every
    other word stays as it is in `comment.md`. Never edit the ticket's description: it is
    the PM's text, and editing it through a connection can strip images embedded in it.
-3. **If this handoff was posted before,** the ticket should not hold two. Find the earlier
-   comment by its first line, which starts with "Design handoff:". If it is text only,
-   edit it. If it has pictures or videos in it, post the new comment first, then cut the
-   earlier one down to "Replaced by a newer handoff on this ticket." An edit may not take
-   new files, and Jira deletes the files an edit leaves out. Say this in the preview.
-4. **Read the comment back** and check that no picture or video is missing from it.
+3. **Read the comment back** and check that no picture or video is missing from it.
+4. **Cut the earlier comment down,** if there is one, to "Replaced by a newer handoff on
+   this ticket." Jira deletes the pictures and videos in it for good, so when it has any,
+   wait until the new comment has all of its own. Until then leave it, and tell the user.
 5. **Change nothing else.** Do not move the ticket to another status, reassign it, or
    edit its fields.
 
@@ -157,12 +156,12 @@ Then tell the user what was posted, with the ticket link.
 
 Say plainly what was not posted and why, and leave the rest for the user to do by hand:
 
-- **No upload tool, or an upload is refused.** Post the comment with its `[image: ...]`
-  and `[video: ...]` lines as they are: they tell the reader which file belongs there.
-  Give the user the full path of the `out/` folder and the list of files, in the order the
-  lines appear, so they can drag each one to its line. If Jira refused, say that it is a
-  permission on their account for uploads through a connection, which their Jira admin can
-  give.
+- **No upload tool, or a file does not go up.** Leave that file's `[image: ...]` or
+  `[video: ...]` line in the comment: it tells the reader which file belongs there. Give
+  the user the full path of the `out/` folder and the list of those files, in the order the
+  lines appear, so they can drag each one to its line. If Jira refused them all, say that
+  it is a permission on their account for uploads through a connection, which their Jira
+  admin can give.
 - **The connection uploads files but cannot show them in a comment.** Attach them, and
   leave the lines as they are.
 - **A file is over the site's attachment limit.** Jira Cloud allows 1 GB per file by

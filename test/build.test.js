@@ -521,6 +521,20 @@ test('videos go inside the page while they fit, and stay out once it is full', a
     assert.match(players[0], /src="data:video\/mp4;base64,/);
     assert.match(players[1], /src="videos\/video-1\.mp4"/);
     assert.ok(html.length < EMBED_VIDEO_LIMIT, 'the large video is not in the page');
+    // A video the page carries is named with no link: the page may be all the reader has.
+    assert.match(html, />Video: video-0\.mp4</);
+    assert.match(html, />Video: <a href="videos\/video-1\.mp4">videos\/video-1\.mp4<\/a></);
+
+    // The same for a walkthrough video.
+    const walkthrough = (bytes) => {
+      const next = model();
+      const file = path.join(dir, 'flow.mp4');
+      fs.writeFileSync(file, Buffer.alloc(bytes, 1));
+      next.flows[0].videos = [{ file: 'videos/flow.desktop.mp4', path: file, viewportLabel: 'Desktop', seconds: 75 }];
+      return renderPage(next, { flowImage: null }).match(/<p class="scenario-meta">Walkthrough video.*?<\/p>/)[0];
+    };
+    assert.match(walkthrough(1024), /: flow\.desktop\.mp4<\/p>$/);
+    assert.match(walkthrough(EMBED_VIDEO_LIMIT + 1), /: <a href="videos\/flow\.desktop\.mp4">videos\/flow\.desktop\.mp4<\/a><\/p>$/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -646,7 +660,9 @@ test('the comment puts each scenario under its own heading, with its pictures un
 
   const inline = commentSections(built, files, { images: 'inline' }).join('\n\n');
   assert.match(inline, /### User flow\n\n\[image: flow\.png\]/);
-  assert.match(inline, /#### Scenario 1: Payment succeeds\n\n```gherkin\n@R1\nScenario: Payment succeeds\n[\s\S]*?```\n\n\[image: 01-ready\.png\] Step 1\n\n\[image: 02-done\.png\] Step 3\n/);
+  // The block holds the steps alone, so "Step 3" is line 3 of it. The name and the IDs are above it.
+  const block = '```gherkin\nGiven I am on the payment step\nWhen I pay with a valid card\nThen I see my order confirmation\n```';
+  assert.ok(inline.includes(`#### Scenario 1: Payment succeeds (R1)\n\n${block}\n\n[image: 01-ready.png] Step 1\n\n[image: 02-done.png] Step 3\n`), inline);
   assert.equal(inline.split('[image: 02-done.png]').length, 2, 'a picture is placed once');
   // Pictures in the text are not listed again, and a file is named as the ticket will name it.
   assert.match(inline, /### Files\n\n- handoff\.html \(10 B\): The page$/);
@@ -673,10 +689,12 @@ test('a picture in the comment never says its step again, only what the steps ab
     return name;
   };
 
-  // One picture under its steps needs no words. A step that failed is named: the text above does not say it.
+  // A picture of the last step needs no words. A step that failed is named: the text above does not say it.
   const alone = comment(([paid, declined]) => [show(paid.steps[2], 'done'), show(declined.steps[2], 'declined')]);
   assert.match(alone, /```\n\n\[image: done\.png\]\n\n#### Scenario 2/);
   assert.match(alone, /\[image: declined\.png\] Fails: Then I see why it failed\n/);
+  // An earlier step's picture stands under the last step, so it says which step it shows.
+  assert.match(comment(([paid]) => [show(paid.steps[1], 'pay')]), /```\n\n\[image: pay\.png\] Step 2\n/);
 
   // The same scenario at two screen sizes.
   const [paid] = results().scenarios;
@@ -687,6 +705,18 @@ test('a picture in the comment never says its step again, only what the steps ab
     [paid, { ...paid, viewport: phone }],
   );
   assert.match(both, /\[image: start\.png\] Desktop, step 1\n\n\[image: desktop\.png\] Desktop, step 3\n\n\[image: phone\.png\] Phone, step 3\n/);
+  // The size is said for one picture too: the other size may be fine, or have its picture above.
+  const failed = { ...paid, viewport: { ...phone, name: 'iPhone 15' }, status: 'failed', steps: paid.steps.map((step, index) => (index === 2 ? { ...step, status: 'failed', error: 'Expected: visible' } : step)) };
+  const oneFails = comment(([, small]) => [show(small.steps[2], 'phone')], [paid, failed]);
+  assert.match(oneFails, /```\n\n\[image: phone\.png\] iPhone 15, fails: Then I see my order confirmation\n/);
+
+  // The text has the steps of the first size. A step only the other size has is named, and the ones after it keep their line.
+  const menu = { ...paid, viewport: phone, steps: [paid.steps[0], step('When I open the menu', 'checkout/payment', 'ready'), ...paid.steps.slice(1)] };
+  const extra = comment(
+    ([desktop, small]) => [show(desktop.steps[2], 'desktop'), show(small.steps[1], 'menu'), show(small.steps[2], 'pay'), show(small.steps[3], 'phone')],
+    [paid, menu],
+  );
+  assert.match(extra, /\] Desktop, step 3\n\n\[image: menu\.png\] Phone, extra step: When I open the menu\n\n\[image: pay\.png\] Phone, step 2\n\n\[image: phone\.png\] Phone, step 3\n/);
 
   // Steps are counted in the text the picture is under, so the shared start is not counted again.
   const shared = comment(
@@ -697,7 +727,32 @@ test('a picture in the comment never says its step again, only what the steps ab
   assert.match(shared, /\[image: pay\.png\] Step 1\n\n\[image: done\.png\] Step 2\n/);
 });
 
-test('a video has its place in the comment as well, and is then not listed again', () => {
+test('a shared start that fails in some scenarios is shown under those, and once when it fails in all', () => {
+  const opening = (failing) => {
+    const scenarios = ['One', 'Two', 'Three'].map((title, index) => {
+      const fails = failing.includes(index + 1);
+      return scenario(title, [], [
+        step('Given I am on the payment step', 'checkout/payment', 'ready', fails ? { status: 'failed', error: 'Expected: visible' } : {}),
+        step('Then I see my card', 'checkout/payment', 'ready', fails ? { status: 'not-run' } : {}),
+      ], fails ? 'failed' : 'passed');
+    });
+    const built = buildModel({ results: { ...results(), scenarios }, config, requirements: [], staticFlows: [] });
+    // Where it works, every scenario starts on the same picture. A failure has one of its own.
+    built.flows[0].scenarios.forEach((item, index) => {
+      item.steps[0].shot = { outFile: failing.includes(index + 1) ? `screens/failed-${index + 1}.png` : 'screens/ready.png', attach: true };
+    });
+    const files = ['ready', 'failed-1', 'failed-2', 'failed-3'].map((name) => ({ path: `screens/${name}.png`, kind: 'screenshot', bytes: 10, description: name }));
+    const text = commentSections(built, files, { images: 'inline', omit: ['findings', 'requirements', 'states', 'questions'] }).join('\n\n');
+    return [...text.matchAll(/^(?:(Background):|#### (Scenario \d).*|\[image: (.*)\.png\](.*))$/gm)].map((match) => match[1] ?? match[2] ?? match[3] + match[4]);
+  };
+  const fails = ' Fails: Given I am on the payment step';
+  assert.deepEqual(opening([]), ['Background', 'ready', 'Scenario 1', 'Scenario 2', 'Scenario 3']);
+  assert.deepEqual(opening([1]), ['Background', 'ready', 'Scenario 1', `failed-1${fails}`, 'Scenario 2', 'Scenario 3']);
+  assert.deepEqual(opening([2]), ['Background', 'ready', 'Scenario 1', 'Scenario 2', `failed-2${fails}`, 'Scenario 3']);
+  assert.deepEqual(opening([1, 2, 3]), ['Background', `failed-1${fails}`, 'Scenario 1', 'Scenario 2', 'Scenario 3']);
+});
+
+test('a video has its place in the comment as well, and is then not listed again', async () => {
   const comment = (videos, images) => {
     const built = model();
     const flow = built.flows[0];
@@ -721,6 +776,11 @@ test('a video has its place in the comment as well, and is then not listed again
   // Files that are only attached are named, as before.
   const attached = comment('flow', 'attached');
   assert.match(attached, /Walkthrough video \(Desktop, 1440 × 900\): checkout\.desktop\.mp4\n- 0:00 Scenario 1/);
+  // The video of a second screen size starts a paragraph of its own, not a line of the list above it.
+  const { videoChapterLines } = await import('../src/build/markdown.js');
+  const videos = ['desktop', 'phone'].map((size) => ({ file: `videos/checkout.${size}.mp4`, viewportLabel: size }));
+  const scenarios = [0, 1].map((index) => ({ number: 1, title: 'Paid', chapter: { index, start: 0 } }));
+  assert.match(videoChapterLines({ videos, scenarios }).join('\n'), /\n- 0:00 Scenario 1: Paid\n\nWalkthrough video \(phone\)/);
   assert.match(attached, /- checkout\.desktop\.mp4 \(10 B\): Walkthrough$/);
   assert.doesNotMatch(attached, /\[video: /);
 

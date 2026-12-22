@@ -510,7 +510,8 @@ export async function build(dir, { png = true, videos, log = () => {} } = {}) {
     }
   }
 
-  // The page. It lists the other files, so it is written last and added to the list first.
+  // The page. Its text to copy depends on the other files, so it is written last. It goes
+  // first in the list.
   const pageFile = path.join(out, 'handoff.html');
   writeFile(pageFile, renderPage(model, { flowImage, flowSvg, files, icon: iconMarkup() }));
   files.unshift({

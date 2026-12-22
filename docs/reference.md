@@ -84,7 +84,7 @@ verified. The full format is in
 Everything lands in `out/` inside the handoff folder. `handoff.html` is the full handoff
 as one page, with the screenshots inside it and up to 15 MB of video, so it can usually
 be sent on its own. Past 15 MB, the remaining videos play from `videos/`, so send that
-folder with the page. Beside it are the same parts as separate files: the user flow, the screenshots, the
+folder with the page. Beside it are separate files: the user flow, the screenshots, the
 videos, a Gherkin feature file per flow, the checklist and the text for a Jira comment.
 `manifest.json` lists every file that goes to the ticket, with its size.
 

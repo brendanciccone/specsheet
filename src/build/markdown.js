@@ -3,7 +3,7 @@
 
 import { sourceLabel } from '../config.js';
 import { clock, escapeMarkdown, formatBytes, plural } from '../util.js';
-import { featureText, scenarioText, sharedStart, stepLines, uniqueScenarios } from './gherkin.js';
+import { featureText, sharedStart, stepLines, uniqueScenarios } from './gherkin.js';
 
 const REQUIREMENT_STATUS = { covered: 'Covered', failing: 'Failing', 'not-covered': 'Not covered' };
 const SOURCE = { stated: 'Stated in ticket', inferred: 'Inferred from design' };
@@ -141,7 +141,7 @@ export function videoChapterLines(flow, marker = () => null) {
   const lines = [];
   for (const [index, video] of (flow.videos ?? []).entries()) {
     const place = marker(video.file);
-    if (lines.length && place) lines.push('');
+    if (lines.length) lines.push('');
     // A ticket holds its attachments in one list, so a file is known there by its name alone.
     lines.push(`Walkthrough video (${video.viewportLabel}):${place ? '' : ` ${fileName(video.file)}`}`);
     if (place) lines.push('', place, '');
@@ -236,36 +236,44 @@ export function checklistMarkdown(model) {
   return `${lines.join('\n').trimEnd()}\n`;
 }
 
-/** The list of files. `names` gives each by its name alone, as a ticket lists its attachments. */
-export function filesMarkdown(files, { names = false } = {}) {
-  return files.map((file) => `- ${names ? fileName(file.path) : file.path} (${formatBytes(file.bytes)}): ${file.description}`).join('\n');
+/** The list of files, each by its name alone, as a ticket lists its attachments. */
+export function filesMarkdown(files) {
+  return files.map((file) => `- ${fileName(file.path)} (${formatBytes(file.bytes)}): ${file.description}`).join('\n');
 }
 
 /**
  * The pictures of a scenario, each as a line that marks its place. `runs` is the scenario at
  * each screen size, and `from` and `to` say which of its steps are in the text just above. A
- * picture is marked once in a comment: `seen` holds the ones already placed.
+ * picture is marked once in a comment: `seen` holds the ones already placed. With `early`, a
+ * step before `from` is shown too when it failed.
  *
  * The steps are written above the pictures, so a caption does not say them again. It says
- * what cannot be told from the text: which step a picture shows when there are several, the
- * screen size when there is more than one, and which step failed.
+ * what cannot be told from the text: which step a picture shows when it is not the last one,
+ * the screen size when there is more than one, and which step failed. The text has the steps
+ * of the first screen size, so a step that only another size has is given in words.
  */
-function pictureLines(runs, { from = 0, to } = {}, marker, seen) {
+function pictureLines(runs, { from = 0, to, early = false } = {}, marker, seen) {
+  const text = runs[0].steps.slice(from, to).map((step) => step.title);
   const pictures = [];
   for (const run of runs) {
-    for (const [index, step] of run.steps.slice(from, to).entries()) {
+    for (const [index, step] of run.steps.slice(0, to).entries()) {
+      const failed = step.status === 'failed';
+      if (index < from && !(early && failed)) continue;
       const file = step.shot?.outFile;
       const place = file && !seen.has(file) ? marker(file) : null;
       if (!place) continue;
       seen.add(file);
-      pictures.push({ place, step: index + 1, size: run.viewport?.name, failed: step.status === 'failed' && step.title });
+      const line = text[index - from] === step.title ? index - from : text.indexOf(step.title);
+      pictures.push({ place, number: line + 1, title: step.title, size: run.viewport?.name, failed });
     }
   }
-  const differ = (key) => new Set(pictures.map((picture) => picture[key])).size > 1;
-  const [steps, sizes] = [differ('step'), differ('size')];
-  return pictures.map(({ place, step, size, failed }) => {
-    const caption = [sizes && size, failed ? `fails: ${failed}` : steps && `step ${step}`].filter(Boolean).join(', ');
-    return caption ? `${place} ${caption[0].toUpperCase()}${caption.slice(1)}` : place;
+  const numbers = pictures.some((picture) => picture.number !== text.length);
+  const sizes = new Set(runs.map((run) => run.viewport?.name)).size > 1;
+  return pictures.map(({ place, number, title, size, failed }) => {
+    const words = failed ? `fails: ${title}` : number === 0 ? `extra step: ${title}` : numbers ? `step ${number}` : '';
+    // The name of a screen size stays as it was written: "iPhone 15", not "IPhone 15".
+    if (sizes) return `${place} ${[size, words].filter(Boolean).join(', ')}`;
+    return words ? `${place} ${words[0].toUpperCase()}${words.slice(1)}` : place;
   });
 }
 
@@ -285,31 +293,33 @@ export function scenarioBlocks(flow, model, { format = model.meta.format, marker
   // The same scenario at another screen size has pictures of its own.
   const runs = (scenario) => flow.scenarios.filter((other) => other.title === scenario.title);
   const shared = sharedStart(scenarios);
+  // The shared start is shown from a scenario where it works. One where it fails shows that
+  // under its own heading, unless it fails in all of them.
+  const opens = (scenario) => runs(scenario).every((run) => run.steps.slice(0, shared.length).every((step) => step.status !== 'failed'));
+  const opener = scenarios.find(opens);
   if (shared.length) {
     intro.push(
       format === 'checklist'
         ? ['Every scenario starts with:', ...shared.map((line) => `- ${line}`)].join('\n')
         : '```gherkin\nBackground:\n' + shared.map((line) => `  ${line}`).join('\n') + '\n```',
     );
-    const pictures = pictureLines(runs(scenarios[0]), { to: shared.length }, marker, seen);
+    const pictures = pictureLines(runs(opener ?? scenarios[0]), { to: shared.length }, marker, seen);
     if (pictures.length) intro.push(pictures.join('\n\n'));
   }
   blocks.push(intro.join('\n\n'));
 
   for (const scenario of scenarios) {
     const ids = scenario.covers.length ? ` (${scenario.covers.join(', ')})` : '';
-    const parts = [`#### ${scenarioLabel(scenario)}${format === 'checklist' ? ids : ''}`];
-    parts.push(
-      format === 'checklist'
-        ? stepLines(scenario, shared.length).map((line) => `- [ ] ${line}`).join('\n')
-        : '```gherkin\n' + scenarioText(scenario, '', shared.length) + '\n```',
-    );
+    // Jira numbers the lines of a code block, so it holds the steps alone: line 3 is step 3.
+    const steps = stepLines(scenario, shared.length);
+    const parts = [`#### ${scenarioLabel(scenario)}${ids}`];
+    parts.push(format === 'checklist' ? steps.map((line) => `- [ ] ${line}`).join('\n') : '```gherkin\n' + steps.join('\n') + '\n```');
     const videos = runs(scenario).filter((run) => has(run.videoFile));
     for (const run of videos) {
       const place = marker(run.videoFile);
       parts.push(place ? `${place}${videos.length > 1 ? ` ${run.viewport.name}` : ''}` : `Video (${run.viewportLabel}): ${fileName(run.videoFile)}`);
     }
-    const pictures = pictureLines(runs(scenario), { from: shared.length }, marker, seen);
+    const pictures = pictureLines(runs(scenario), { from: shared.length, early: Boolean(opener) }, marker, seen);
     if (pictures.length) parts.push(pictures.join('\n\n'));
     blocks.push(parts.join('\n\n'));
   }
@@ -347,7 +357,7 @@ export function commentSections(model, files = [], { omit = [], images = 'attach
   if (!left.has('questions')) sections.push(`### Open questions\n\n${questionsMarkdown(model)}`);
   // What has its place in the text is not listed again.
   const listed = images === 'inline' ? files.filter((file) => !isPicture(file) && !hasPlace(file, sections)) : files;
-  if (!left.has('files') && listed.length) sections.push(`### Files\n\n${filesMarkdown(listed, { names: true })}`);
+  if (!left.has('files') && listed.length) sections.push(`### Files\n\n${filesMarkdown(listed)}`);
   return sections;
 }
 
