@@ -15,12 +15,13 @@ function neverRan(source, steps, passed) {
   const ran = steps.map((step) => step.title);
   let found = 0;
   let next = 0;
-  for (const title of ran) {
+  for (const [index, title] of ran.entries()) {
     const ahead = titles.indexOf(title, found);
-    // One that stands further back is from a loop or a function. The run goes on from there.
+    // One that stands further back is from a loop or a function. The run goes on from there,
+    // unless it only does again what it did before.
     const at = ahead < 0 ? titles.indexOf(title) : ahead;
     if (at < 0) next += 1;
-    else found = next = at + 1;
+    else if (at === ahead || ran.indexOf(title) === index) found = next = at + 1;
   }
   // A scenario that passed lists no more than its number of steps leaves over.
   if (passed) next = Math.max(next, ran.length);

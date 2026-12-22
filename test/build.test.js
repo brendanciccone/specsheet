@@ -164,6 +164,8 @@ test('the steps listed as not run are those after the last one that ran', () => 
   assert.deepEqual(neverRan([open, choose, see], 'failed', [...twice, open]), [menu, close, choose, see]);
   // A loop goes round, and what comes after it is still to come.
   assert.deepEqual(neverRan([open, choose, choose, choose], 'failed', [open, choose, see, close]), [see, close]);
+  // One that runs again does not go back to it: the menu was passed by already.
+  assert.deepEqual(neverRan([open, choose, see, choose], 'failed', [open, choose, menu, see, close]), [close]);
   // One that passed lists no more than its number of steps leaves over.
   assert.deepEqual(neverRan([open, menu, choose], 'passed', [menu, choose, close]), []);
   // A step from a function can stand before one that ran earlier. What ran is not listed again.
