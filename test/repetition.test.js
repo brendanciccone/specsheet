@@ -113,6 +113,63 @@ test('the handoff page shows each screenshot once, and points back to it after t
   }
 });
 
+test('a screen and state that several flows show has one picture, and all of them use it', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'specsheet-shared-'));
+  try {
+    const out = path.join(dir, 'out');
+    const viewports = [{ name: 'Desktop', width: 1440, height: 900 }, { name: 'Phone', width: 390, height: 844 }];
+    fs.mkdirSync(path.join(out, '.run'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'specsheet.config.json'), JSON.stringify({ title: 'Account', viewports, videos: 'none' }));
+    // Two flows that open on the same page. What is given is added to the opening step of each.
+    const handoff = async (signUp, signIn) => {
+      const scenarios = [['sign-up', signUp], ['sign-in', signIn]].flatMap(([flow, opening]) => viewports.map((viewport) => ({
+        title: 'It works', flow, declaredStates: {}, notApplicable: {}, covers: [], viewport, status: 'passed', durationMs: 10, error: null, video: null,
+        steps: [{ title: 'Given I am on the start page', state: 'ready', ...opening }, { title: 'Then I am in', state: flow }].map((step, index) => {
+          const screenshot = path.join('.run', `${flow}-${index}.${viewport.name}.png`);
+          // A picture that says whose it is.
+          fs.writeFileSync(path.join(out, screenshot), `${flow}, ${step.state}, ${viewport.name}`);
+          return { index, screen: 'start', status: 'passed', checks: 1, error: null, screenshot, ...step };
+        }),
+      })));
+      fs.writeFileSync(path.join(out, 'results.json'), JSON.stringify({ finishedAt: '2026-12-22T12:00:00.000Z', errors: [], scenarios }));
+      const { attachments } = await build(dir, { png: false });
+      const html = fs.readFileSync(path.join(out, 'handoff.html'), 'utf8');
+      return {
+        sent: attachments.filter((file) => file.kind === 'screenshot').map((file) => file.name),
+        // The picture that each box in the drawing opens, and the pictures there are on the page.
+        boxes: [...html.matchAll(/<g class="flow-node"[^>]* data-file="([^"]*)"/g)].map((match) => path.basename(match[1])),
+        figures: [...html.matchAll(/<figure id="shot-\d+" data-file="([^"]+)"/g)].map((match) => path.basename(match[1])),
+      };
+    };
+    const ready = ['01-start--ready.desktop.png', '02-start--ready.phone.png'];
+    const rest = ['03-start--sign-up.desktop.png', '04-start--sign-up.phone.png', '05-start--sign-in.desktop.png', '06-start--sign-in.phone.png'];
+    const picture = (name) => fs.readFileSync(path.join(out, 'screens', name), 'utf8');
+
+    const both = await handoff({}, {});
+    assert.deepEqual(fs.readdirSync(path.join(out, 'screens')).sort(), [...ready, ...rest]);
+    assert.deepEqual(both.sent, [...ready, ...rest]);
+    assert.deepEqual(both.figures.sort(), [...ready, ...rest]);
+    assert.deepEqual(both.boxes, [ready[0], rest[0], ready[0], rest[2]], 'the first box of either flow opens the same picture');
+    assert.deepEqual(ready.map(picture), ['sign-up, ready, Desktop', 'sign-up, ready, Phone']);
+
+    // A picture that was taken after a check comes first, whichever flow it is from.
+    await handoff({ checks: 0 }, {});
+    assert.deepEqual(ready.map(picture), ['sign-in, ready, Desktop', 'sign-in, ready, Phone']);
+
+    // A flow that took no picture of it says so in its box, and the picture gets its number where it is first shown.
+    assert.deepEqual((await handoff({ screenshot: null }, {})).boxes, ['', '01-start--sign-up.desktop.png', '03-start--ready.desktop.png', '05-start--sign-in.desktop.png']);
+
+    // It is kept from the ticket only when both flows say so. When one does, the ticket gets the other's.
+    assert.deepEqual((await handoff({ attach: false }, { checks: 0 })).sent, [...ready, ...rest]);
+    assert.deepEqual(ready.map(picture), ['sign-in, ready, Desktop', 'sign-in, ready, Phone']);
+    assert.deepEqual((await handoff({ checks: 0 }, { attach: false })).sent, [...ready, ...rest]);
+    assert.deepEqual(ready.map(picture), ['sign-up, ready, Desktop', 'sign-up, ready, Phone']);
+    assert.deepEqual((await handoff({ attach: false }, { attach: false })).sent, rest);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('the page writes the scenarios out once and lists no files, whatever the ticket text is', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'specsheet-once-'));
   try {

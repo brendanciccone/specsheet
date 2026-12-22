@@ -109,10 +109,13 @@ export function placeMarker(file) {
   return file.kind === 'video' ? `[video: ${fileName(file.path)}]` : null;
 }
 
-/** Whether the sections of a comment mark a place for this file. */
+/**
+ * Whether the sections of a comment have a place for this file: a line that starts with its
+ * marker. In the middle of a line, the same words are only part of what somebody wrote.
+ */
 export function hasPlace(file, sections) {
   const marker = placeMarker(file);
-  return marker !== null && sections.some((section) => section.includes(marker));
+  return marker !== null && sections.some((section) => section.split('\n').some((line) => line.startsWith(marker)));
 }
 
 export function gherkinMarkdown(flow, model) {

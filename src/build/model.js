@@ -5,12 +5,33 @@ import { clock, openQuestion, plural, resolveKeywords, viewportLabel } from '../
 
 const stateKey = (screen, state) => `${screen}/${state ?? ''}`;
 
+/**
+ * The steps in a scenario's source text that come after the last one that ran. The run is
+ * followed there by title, not by count: a step inside an `if` can be in the source and not in
+ * the run. One whose title is not there in those words counts as the next step.
+ */
+function neverRan(source, steps) {
+  const titles = source.map((item) => item.title.trim());
+  let next = 0;
+  for (const { title } of steps) {
+    const at = titles.indexOf(title, next);
+    if (at < 0 && titles.includes(title)) {
+      // The run goes back, as in a loop or a function. Then the count has to do.
+      const ran = new Set(steps.map((step) => step.title));
+      return source.slice(steps.length).filter((item) => !ran.has(item.title.trim()));
+    }
+    next = Math.max(next, at) + 1;
+  }
+  return source.slice(next);
+}
+
 function buildScenario(raw, staticScenario) {
   const steps = raw.steps.map((step) => ({ ...step }));
 
-  // A failed step stops the scenario. Add the steps that never ran, from the source text.
-  if (staticScenario && staticScenario.steps.length > steps.length) {
-    for (const missing of staticScenario.steps.slice(steps.length)) {
+  // A failed step stops the scenario. Add the steps that never ran, from the source text. A
+  // scenario that passed can have some too: at its end, or all of them, for another screen size.
+  if (staticScenario) {
+    for (const missing of neverRan(staticScenario.steps, steps)) {
       steps.push({
         index: steps.length,
         title: missing.title,
@@ -82,7 +103,7 @@ function buildScenario(raw, staticScenario) {
     viewportLabel: viewportLabel(raw.viewport),
     status: passed ? 'passed' : 'failed',
     // It started and failed, and no step did: the error came from somewhere around them.
-    outside: steps.length > 0 && !passed && !failed,
+    outside: steps.length > 0 && !passed && !failed && raw.status !== 'skipped',
     rawStatus: raw.status,
     error: raw.error,
     durationMs: raw.durationMs,

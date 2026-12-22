@@ -223,6 +223,15 @@ test('a scenario that fails between its steps is reported with its reason, every
   assert.match(commentSections(model, []).join('\n'), /- "Message is sent" fails outside its steps\./);
 });
 
+test('a scenario that was skipped is not said to have gone wrong', () => {
+  for (const steps of [[], [done('Given I am on the page')]]) {
+    const model = run({ status: 'skipped', steps });
+    assert.equal(model.passed, false);
+    assert.doesNotMatch(formatFindings(model), /outside their steps/);
+    assert.doesNotMatch(renderPage(model, { flowImage: null }) + commentSections(model, []).join('\n'), /outside its steps/);
+  }
+});
+
 test('a step that failed and let the scenario go on has its own screenshot', () => {
   // Three steps on one screen share the last one's screenshot. The one that failed is not in it.
   const steps = ['Given I am on the page', 'Then the title is right', 'And the button is there'].map((title, index) => done(title, { index, screenshot: `step-0${index + 1}.png` }));

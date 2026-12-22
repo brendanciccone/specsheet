@@ -120,6 +120,41 @@ test('steps that never ran after a failure are added from the source text', () =
   assert.equal(declined.steps[3].title, 'And I can try another card');
 });
 
+test('the steps listed as not run are those after the last one that ran', () => {
+  const [open, menu, choose, see, close] = ['Given I am on the payment step', 'When I open the menu', 'And I choose a card', 'Then I see it', 'And I close the menu'];
+  const inSource = (titles) => [{ name: 'Checkout', states: {}, scenarios: [{ title: 'Pay', covers: [], steps: titles.map((title) => ({ title, screen: 'checkout/payment', state: 'ready' })) }] }];
+  const run = (ran, status, source = [open, menu, choose, see]) => {
+    const steps = ran.map((title, index) => step(title, 'checkout/payment', `state-${index}`, status === 'failed' && index === ran.length - 1 ? { status: 'failed', error: 'Expected: visible' } : {}));
+    return buildModel({ results: { ...results(), scenarios: [scenario('Pay', [], steps, status)] }, config, requirements: [], staticFlows: inSource(source) });
+  };
+  const neverRan = (...args) => run(...args).flows[0].scenarios[0].steps.filter((item) => item.status === 'not-run').map((item) => item.title);
+
+  // Only the phone has a menu to open. The desktop passes with one step fewer, and no step twice.
+  const desktop = run([open, choose, see], 'passed');
+  assert.deepEqual(desktop.flows[0].scenarios[0].steps.map((item) => item.title), [open, choose, see]);
+  assert.equal(desktop.counts.stepsNotRun, 0);
+  assert.equal(buildGraph(desktop.flows[0]).mainPath.length, 3, 'a scenario that ran to its end is a path to follow');
+  // What only the phone does at the end stays in the scenario's text, which is that of the first size.
+  assert.deepEqual(neverRan([open, choose, see], 'passed', [open, menu, choose, see, close]), [close]);
+  // So does a scenario for the phone alone. The desktop leaves it at once, and that is no fault.
+  assert.deepEqual(neverRan([], 'passed'), [open, menu, choose, see]);
+  assert.doesNotMatch(formatFindings(run([], 'passed')), /could not start/);
+
+  // One that fails goes on in the source from the step it stopped at, not from as many steps down.
+  assert.deepEqual(neverRan([open, choose], 'failed'), [see]);
+  assert.deepEqual(neverRan([open, menu], 'failed'), [choose, see]);
+  assert.deepEqual(neverRan([], 'failed'), [open, menu, choose, see]);
+  // The same words twice are two steps, also when one between them is not taken.
+  assert.deepEqual(neverRan([open, choose, menu, choose], 'failed', [open, choose, menu, choose, see]), [see]);
+  assert.deepEqual(neverRan([open, choose, choose], 'failed', [open, choose, menu, choose, see]), [see]);
+  // A title put together while it runs is not in the source in those words. It counts as the next step there.
+  assert.deepEqual(neverRan([open, menu, 'And I choose card 2'], 'failed', [open, menu, 'And I choose card ${number}', see]), [see]);
+  assert.deepEqual(neverRan([open, 'And I choose card 2', see], 'failed', [open, menu, choose, 'And I choose card ${number}', see, close]), [close]);
+  // A step from a function can stand before one that ran earlier. What ran is not listed again.
+  assert.deepEqual(neverRan([open, see], 'failed', [see, open, menu, choose]), [menu, choose]);
+  assert.deepEqual(neverRan([open, menu, choose, see], 'passed', [menu, choose, close, see, open]), []);
+});
+
 test('feature file has tags, scenarios and steps', () => {
   const text = featureText(model().flows[0], { title: 'Pay by card', ticketKey: 'SHOP-7' });
   assert.match(text, /^Feature: Checkout\n {2}SHOP-7: Pay by card\n/);
@@ -310,6 +345,11 @@ test('a requirement links to the scenario that proves it, in the right flow', as
   assert.match(html, /<td><a href="#flow-1-scenario-0">Scenario 1: Submit &lt;b&gt;<\/a><\/td>/);
   // The ids a scenario covers are text, not markup.
   assert.match(html, /<span class="scenario-brief">R&lt;1&gt; · /);
+  // With the scenarios left out of the page, there is nothing to link to.
+  built.meta.omit = ['scenarios'];
+  const short = renderPage(built, { flowImage: null });
+  assert.match(short, /<td>Scenario 1: Submit &lt;b&gt;<\/td>/);
+  assert.doesNotMatch(short, /href="#flow-/);
 });
 
 test('user flow: an action with no words still draws, and screens outrank states for the main path', () => {
@@ -828,6 +868,23 @@ test('a video has its place in the comment as well, and is then not listed again
   const both = comment('flow', 'both');
   assert.match(both, /\[video: checkout\.desktop\.mp4\]/);
   assert.match(both, /- checkout\.desktop\.mp4 \(10 B\): Walkthrough$/);
+});
+
+test('a file has its place on a line of its own, not where a text happens to name it', async () => {
+  const { hasPlace } = await import('../src/build/markdown.js');
+  const file = { path: 'videos/checkout.desktop.mp4', kind: 'video', bytes: 10, description: 'Walkthrough' };
+  const text = 'Show [video: checkout.desktop.mp4] on the page';
+  const sections = (options) => {
+    const built = buildModel({ results: results(), config, requirements: [{ id: 'R1', text, note: text, source: 'stated' }], openQuestions: [text], assumed: [text], staticFlows });
+    built.flows[0].videos = [{ file: file.path, viewportLabel: 'Desktop, 1440 × 900', seconds: 75 }];
+    return commentSections(built, [file], options);
+  };
+  assert.equal(hasPlace(file, sections({ images: 'inline' })), true);
+  assert.equal(hasPlace(file, sections({ images: 'attached' })), false);
+  // With the scenarios left out it has no place either, so it is in the list of files.
+  const short = sections({ images: 'inline', omit: ['scenarios'] });
+  assert.equal(hasPlace(file, short), false);
+  assert.match(short.at(-1), /^### Files\n\n- checkout\.desktop\.mp4 /);
 });
 
 test('sections named in "omit" are left out of the comment and the page', async () => {

@@ -335,27 +335,35 @@ export async function build(dir, { png = true, videos, log = () => {} } = {}) {
     files.push({ path: relative, name: fileName(relative), bytes: fs.statSync(file).size, description, kind, ...more });
   };
 
-  // Screenshots: one file per screen, state and screen size.
-  const canonical = new Map();
-  let number = 0;
+  // Screenshots: one file per screen, state and screen size. Flows that show the same one share it.
+  const shown = new Map();
   for (const flow of model.flows) {
     for (const screen of flow.screens) {
       for (const state of screen.states) {
         for (const viewport of config.viewports) {
-          const shots = state.shots.filter((shot) => shot.viewport?.name === viewport.name);
-          const best = shots.find((shot) => shot.verified) ?? shots[0];
-          if (!best || !fs.existsSync(best.file)) continue;
-          number += 1;
-          const name = `${String(number).padStart(2, '0')}-${slug(screen.name)}--${slug(state.name)}.${slug(viewport.name)}.png`;
-          const target = path.join(out, 'screens', name);
-          fs.mkdirSync(path.dirname(target), { recursive: true });
-          fs.copyFileSync(best.file, target);
-          canonical.set(`${viewport.name}::${screen.name}/${state.name}`, `screens/${name}`);
-          if (viewport.name === config.viewports[0].name) state.outFile = `screens/${name}`;
-          add(target, `${screen.name}, ${state.name} (${viewport.name}, ${viewport.width} × ${viewport.height})`, 'screenshot', { attach: state.attach !== false });
+          const shots = state.shots.filter((shot) => shot.viewport?.name === viewport.name && fs.existsSync(shot.file));
+          if (!shots.length) continue;
+          const key = `${viewport.name}::${screen.name}/${state.name}`;
+          if (!shown.has(key)) shown.set(key, { screen, viewport, states: [], shots: [] });
+          shown.get(key).states.push(state);
+          shown.get(key).shots.push(...shots);
         }
       }
     }
+  }
+  const canonical = new Map();
+  let number = 0;
+  for (const [key, { screen, viewport, states, shots }] of shown) {
+    // One that may go to the ticket comes first, then one that was taken after a check.
+    const [best] = shots.sort((a, b) => b.attach - a.attach || b.verified - a.verified);
+    number += 1;
+    const name = `${String(number).padStart(2, '0')}-${slug(screen.name)}--${slug(states[0].name)}.${slug(viewport.name)}.png`;
+    const target = path.join(out, 'screens', name);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.copyFileSync(best.file, target);
+    canonical.set(key, `screens/${name}`);
+    if (viewport.name === config.viewports[0].name) for (const state of states) state.outFile = `screens/${name}`;
+    add(target, `${screen.name}, ${states[0].name} (${viewport.name}, ${viewport.width} × ${viewport.height})`, 'screenshot', { attach: states.some((state) => state.attach) });
   }
 
   // Point every step's screenshot at its file, and keep the screenshots of failed steps.

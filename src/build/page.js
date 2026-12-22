@@ -931,13 +931,15 @@ export function renderPage(model, { flowImage, flowSvg = null, files = [], icon 
     );
   }
 
-  // Requirements
+  // Requirements. What proves each is a link, unless the scenarios are left out of the page.
+  const proofHtml = ({ flow, title, label }) =>
+    left.has('scenarios') ? escapeHtml(label) : `<a href="#${scenarioIds.get(`${flow}\n${title}`)}">${escapeHtml(label)}</a>`;
   const requirementRows = model.requirements
     .map(
       (item) =>
         `<tr><td>${escapeHtml(item.id)}</td><td>${escapeHtml(item.text)}${item.note && !left.has('notes') ? `<span class="req-note">Note: ${escapeHtml(item.note)}</span>` : ''}</td><td>${escapeHtml(requirementSource(item.source))}</td>` +
         `<td class="${statusClass(item.status)}">${escapeHtml(requirementStatus(item.status))}</td>` +
-        `<td>${item.proof.map((entry) => `<a href="#${scenarioIds.get(`${entry.flow}\n${entry.title}`)}">${escapeHtml(entry.label)}</a>`).join('; ') || 'None'}</td></tr>`,
+        `<td>${item.proof.map(proofHtml).join('; ') || 'None'}</td></tr>`,
     )
     .join('');
   markdown.requirements = `## Requirements\n\n${requirementsMarkdown(model, { notes: !left.has('notes') })}`;
