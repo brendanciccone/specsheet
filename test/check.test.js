@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { formatSizeCheck, parseScenarioSource, questionNotes, sizeCheck } from '../src/check.js';
 import { loadRequirements } from '../src/config.js';
 
@@ -162,6 +164,28 @@ test('the early check uses the screen count Claude found in the design', () => {
 
   const loud = sizeCheck(handoffFolder(), { screens: 9 });
   assert.match(loud.warnings[0], /9 screens/);
+});
+
+test('the early check warns in a folder that was just created', () => {
+  const cli = fileURLToPath(new URL('../bin/specsheet.mjs', import.meta.url));
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'specsheet-test-'));
+  const run = (...args) => spawnSync(process.execPath, [cli, ...args], { cwd, encoding: 'utf8' });
+  try {
+    assert.equal(run('init', 'handoff/HELP-1').status, 0);
+    const loud = run('check', 'handoff/HELP-1', '--screens', '9');
+    assert.match(loud.stdout, /before scenarios are written/);
+    assert.match(loud.stdout, /WARNING: This story covers 9 screens/);
+    assert.match(run('check', 'handoff/HELP-1', '--screens', '8').stdout, /No warning/);
+
+    // A count that is missing or is not a number is not taken for a small design.
+    for (const wrong of [['--screens'], ['--screens', 'nine'], ['--screens=']]) {
+      const refused = run('check', 'handoff/HELP-1', ...wrong);
+      assert.equal(refused.status, 2, wrong.join(' '));
+      assert.match(refused.stderr, /--screens needs the number of screens/);
+    }
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
 });
 
 test('the early check says so when there are no requirements to count', () => {

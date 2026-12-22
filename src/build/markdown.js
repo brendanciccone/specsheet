@@ -38,7 +38,7 @@ export function designText(design) {
 export function resultText(model) {
   const { counts } = model;
   const base = `${counts.scenariosPassed} of ${plural(counts.scenarios, 'scenario')} pass, ${counts.stepsPassed} of ${plural(counts.steps, 'step')}`;
-  return model.passed ? base : `${base}. This handoff has failing steps.`;
+  return model.passed ? base : `${base}. This handoff has failing scenarios.`;
 }
 
 /** Facts shown at the top of the handoff: [label, value, link]. */
@@ -194,6 +194,9 @@ export function problemLines(model) {
   const lines = [];
   for (const item of model.findings.failedSteps) {
     lines.push(`Failing step in "${item.scenario}": ${item.step}`);
+  }
+  for (const item of model.findings.outside) {
+    lines.push(`"${item.scenario}" fails outside its steps.`);
   }
   for (const item of model.findings.unverified) {
     lines.push(`Not verified in "${item.scenario}": ${item.step}`);

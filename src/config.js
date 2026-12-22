@@ -34,11 +34,21 @@ export const IMAGE_MODES = ['inline', 'attached', 'both'];
 export const ATTACH_KINDS = { page: 'page', flow: 'flow', screenshots: 'screenshot', videos: 'video', features: 'feature' };
 
 /**
- * What the ticket comment leaves out unless asked. The findings and the open questions
- * are for the person handing off: they stay on the handoff page, and go to the ticket
- * when that person chooses. The ticket's own key has no place in a comment on that ticket.
+ * What the ticket comment leaves out unless asked. The findings open the handoff page, so
+ * the comment does not say them again. The open questions are for the person handing off,
+ * who decides whether they go to the ticket: see pageOmit. The ticket's own key has no
+ * place in a comment on that ticket.
  */
 export const COMMENT_OMIT = ['findings', 'questions', 'ticketLink'];
+
+/**
+ * What the handoff page leaves out. The page goes to the ticket with the comment, so open
+ * questions kept out of the one are kept out of the other.
+ */
+export function pageOmit(config) {
+  const questions = config.comment?.omit?.includes('questions') ? ['questions'] : [];
+  return [...new Set([...(config.omit ?? []), ...questions])];
+}
 
 export const DEFAULTS = {
   title: '',
@@ -49,7 +59,7 @@ export const DEFAULTS = {
   servers: [], // other addresses that must answer before a run, such as a mock backend
   hide: [], // CSS selectors hidden on every page, for dev-only overlays
   omit: [], // sections left out of the page and the comment. See SECTIONS
-  comment: null, // { omit, images, attach }. See commentSettings
+  comment: null, // { omit, images, attach }. See commentSettings and pageOmit
   viewports: [{ name: 'Desktop', width: 1440, height: 900 }],
   data: 'mock', // 'mock' | 'real'
   format: 'gherkin', // 'gherkin' | 'checklist'

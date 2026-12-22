@@ -43,12 +43,13 @@ handoff/HELP-12/
 | `data` | `mock` or `real` |
 | `format` | `gherkin` or `checklist`: which one appears in the ticket text |
 | `omit` | Optional. Sections left out of the page and the comment alike: any of `findings` (the "To be aware of" list), `requirements`, `notes` (the decisions under the requirements), `flow`, `scenarios`, `checklist`, `states`, `assumed`, `questions`, `files`, `ticketLink` (the ticket line of the summary). A name that is not one of these stops the run |
-| `comment.omit` | Optional. Sections left out of the ticket comment only. Defaults to `["findings", "questions", "ticketLink"]`: the first two stay on the page and go to the ticket only when the user asks, and a comment on a ticket has no need to name that ticket. `[]` puts everything in the ticket |
+| `comment.omit` | Optional. Sections left out of the ticket comment. Defaults to `["findings", "questions", "ticketLink"]`. The page still shows them, except `questions`: the page goes to the ticket with the comment, so the open questions are in both or in neither. Take `questions` out of the list when the user says they go in. `[]` puts everything in the comment |
 | `comment.images` | Optional. Where the user flow and the screenshots go in the comment. `inline` (the default): each has a line that marks its place, under the heading or the scenario it belongs to. `attached`: they are named in the list of files. `both`: both |
 | `comment.attach` | Optional. Which files go to the ticket: any of `page`, `flow`, `screenshots`, `videos`, `features`. Defaults to all five |
 | `videos` | `flow` (one walkthrough video per flow, the default), `scenario` (one per scenario) or `none`. With `none` nothing is recorded, so choosing videos later needs a new run |
 | `browser` | Optional. `chromium` (the default: the browser Playwright downloads), or `chrome` or `msedge` to use one already on the computer, for when that download is blocked |
 | `warnAt` | Optional. Where the size check starts to recommend a split. Defaults to `{ "scenarios": 12, "screens": 8, "requirements": 8 }`. Give any of the three, or one number for all of them |
+| `timeout` | Optional. How long one scenario may take, in milliseconds. Defaults to 30000, and a full run gets four times as long. Raise it only when the prototype really is that slow |
 | `pace` | Optional. The shortest pause around each step in milliseconds, for the videos. Defaults to 700. A step's caption is shown before the step starts, long enough to read. A pointer moves to each control, text is typed a key at a time, and the page scrolls to what a step uses and to what it checks, so the video looks like a person using the prototype |
 
 ## requirements.json

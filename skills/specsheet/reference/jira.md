@@ -38,11 +38,13 @@ The user decides, in the setup question. The answers are settings in
 `handoff.html` by hand: the next build would undo it.
 
 - **Sections.** `omit` leaves a section out of the page and the comment. `comment.omit`
-  leaves it out of the comment only.
-- **Open questions and "To be aware of" stay out of the ticket by default.** They are on
-  the handoff page for the user, who decides what to raise and with whom. Put them in
-  the ticket only when the user asks: take them out of `comment.omit`. The comment also
-  leaves out the line that names the ticket, since it is posted on that ticket.
+  leaves it out of the comment only. The one exception is `questions`.
+- **Open questions stay out until the user says they go in.** The page goes to the ticket
+  with the comment, so they are in both or in neither. Taking `questions` out of
+  `comment.omit` puts them in both. Ask at the preview, below.
+- **"To be aware of" stays out of the comment,** because the attached page opens with it.
+  So does the line that names the ticket, since the comment is posted on that ticket. Take
+  either out of `comment.omit` when the user wants it in the comment.
 - **Pictures.** `comment.images` is `inline` (the default), `attached` or `both`.
 - **Files.** `comment.attach` lists what goes with the comment: `page`, `flow`,
   `screenshots`, `videos`, `features`.
@@ -52,7 +54,9 @@ and the page in a few seconds, with no new run.
 
 ## Before posting: the preview
 
-Read two files in `handoff/<TICKET-KEY>/out/`:
+Run `npx specsheet build handoff/<TICKET-KEY>` first: the files may be from before a setting
+changed, or from an older version of the program. Then read two files in
+`handoff/<TICKET-KEY>/out/`:
 
 - `comment.md` is the text to post. If the text does not fit in one Jira comment
   (32,767 characters), there will also be `comment-2.md` and so on.
@@ -85,6 +89,23 @@ Files (1.2 MB in total):
 
 Post this to HELP-12?
 ```
+
+When open questions are left and the user has not said whether they go in, ask in the same
+message. Show the section as it would be added, word for word:
+
+```
+Not included: 1 open question. To have it on the page and in the comment, say "with the
+question". It would go near the end:
+
+  ### Open questions
+  1. Should the form show that it is sending while it waits for the reply?
+     - Ask: Design
+     - If unanswered: No sending state. The button stays as it is until the reply comes.
+```
+
+If they want it in, take `questions` out of `comment.omit` and build again. They have seen
+every word, so post it without a second preview, unless more has changed in the comment or
+the list of files than this section and a file's size.
 
 In a tool with a canvas or another place to review things, such as Onlook, put the same
 text there as well, so the user can read it at full width.

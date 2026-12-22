@@ -864,10 +864,9 @@ function scenarioHtml(scenario, key, manyViewports, flowKey, shown, open) {
     })
     .join('');
 
-  const empty =
-    scenario.steps.length === 0
-      ? `<p class="bad">This scenario could not start.</p>${scenario.error ? `<pre class="error">${escapeHtml(scenario.error)}</pre>` : ''}`
-      : '';
+  // A failed step says why under the step. These two have no step to say it under.
+  const trouble = scenario.steps.length === 0 ? 'This scenario could not start.' : scenario.outside ? 'This scenario failed outside its steps.' : '';
+  const problem = trouble && `<p class="bad">${trouble}</p>${scenario.error ? `<pre class="error">${escapeHtml(scenario.error)}</pre>` : ''}`;
 
   const passed = scenario.status === 'passed';
   const brief = [
@@ -884,7 +883,7 @@ function scenarioHtml(scenario, key, manyViewports, flowKey, shown, open) {
     `<div class="scenario-body">${tools({ images: true })}` +
     (video ? `<p class="scenario-meta">${video}</p>` : '') +
     player +
-    empty +
+    problem +
     body +
     '</div></details></article>'
   );
@@ -1091,6 +1090,9 @@ export function renderPage(model, { flowImage, flowSvg = null, files = [], icon 
     );
   }
 
+  // The copy buttons take their text from here, and anyone can read it in the file. So the
+  // text of a section that is left out is not in it.
+  for (const name of left) delete markdown[name];
   markdown.all = commentSections(model, files, { omit: [...left] }).join('\n\n');
   const blob = JSON.stringify(markdown).replaceAll('<', '\\u003c');
   // The facts of the run, on one line.

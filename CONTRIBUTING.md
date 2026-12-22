@@ -28,6 +28,8 @@ The repo has its own gate as well: `.npmrc` sets `min-release-age=7`, so npm 11.
 - `npm test`: the unit tests, which need no browser
 - `npm run example`: runs the example handoff end to end, in a browser. It writes
   `examples/contact-form/handoff/HELP-12/out/`. CI runs it too
+- `SPECSHEET_TEST_BROWSER=1 node --test test/browser.test.js`: runs a handoff that fails,
+  in a browser, and checks that it says why. CI runs it too, and `npm test` skips it
 - `node bin/specsheet.mjs doctor`: says whether this computer has the browser, the video
   recording and the `ffmpeg` a run needs
 - `node docs/logo/final.mjs`: redraws the logo PNG files and the logo sheets after a

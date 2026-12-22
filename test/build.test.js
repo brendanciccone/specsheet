@@ -699,7 +699,7 @@ test('the config: sections, pictures and files for the ticket are checked', asyn
       fs.writeFileSync(path.join(dir, 'specsheet.config.json'), JSON.stringify(value));
       return loadConfig(dir);
     };
-    // Open questions and the findings are the author's to share, so the ticket leaves them out unless asked.
+    // The page opens with the findings, and the open questions are the author's to share.
     assert.deepEqual(load({}).comment, { omit: ['findings', 'questions', 'ticketLink'], images: 'inline', attach: ['page', 'flow', 'screenshots', 'videos', 'features'] });
     assert.deepEqual(load({}).omit, []);
     assert.deepEqual(load({ comment: { omit: [], images: 'both', attach: ['page'] } }).comment, { omit: [], images: 'both', attach: ['page'] });

@@ -40,8 +40,8 @@ Claude runs these for you.
 `run` and `build` take `--videos flow` (one walkthrough per flow, the default),
 `--videos scenario` (one per scenario) or `--videos none`. With `none`, nothing is recorded.
 
-`specsheet run` exits with 0 when every scenario passed, 1 when a step failed, and 2 when
-the run could not start.
+`specsheet run` exits with 0 when every scenario passed, 1 when one failed, and 2 when the
+run could not start.
 
 `specsheet doctor` has its own two: 0 when a run can start as things are, and 1 when it
 cannot, because the chosen browser does not start, or videos are wanted and cannot be
@@ -90,10 +90,11 @@ videos, a Gherkin feature file per flow, the checklist and the text for a Jira c
 
 What appears is yours to choose in `specsheet.config.json`. `omit` leaves sections out of
 the page and the comment, and `comment` sets what the ticket gets: the sections it leaves
-out (open questions, the "To be aware of" list and the ticket's own key, unless you say otherwise), whether
+out (the "To be aware of" list and the ticket's own key, unless you say otherwise), whether
 the pictures are marked in place in the text or listed as files, and which files go with
-it. `hide` takes CSS selectors for dev-only overlays that should be in no screenshot or
-video. Each file is described under
+it. Open questions are on the page and in the comment, or in neither: Claude asks you, and
+leaves them out until you say. `hide` takes CSS selectors for dev-only overlays that should
+be in no screenshot or video. Each file is described under
 [out/](../skills/specsheet/reference/files.md#out) in the skill's file reference.
 
 Joining scenarios into one video needs `ffmpeg`. Without it, the program writes one WebM

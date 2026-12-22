@@ -690,6 +690,35 @@ async function hideFile(page) {
   await page.evaluate(() => document.getElementById('specsheet-file')?.remove()).catch(() => {});
 }
 
+/** What `work` answers, or null once it has taken too long. */
+function within(work, ms) {
+  let timer;
+  const late = new Promise((resolve) => {
+    timer = setTimeout(resolve, ms, null);
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
+
+/** Wait until `done()`, or until it has taken too long. */
+async function until(done, ms) {
+  const end = Date.now() + ms;
+  while (!done() && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 20));
+}
+
+/** Do `work`, and let go of any error that nobody handles in the meantime. */
+async function quietly(work) {
+  const listeners = process.listeners('unhandledRejection');
+  const ignore = () => {};
+  process.removeAllListeners('unhandledRejection');
+  process.on('unhandledRejection', ignore);
+  try {
+    await work();
+  } finally {
+    process.off('unhandledRejection', ignore);
+    for (const listener of listeners) process.on('unhandledRejection', listener);
+  }
+}
+
 export const test = base.extend({
   page: async ({ page }, use) => {
     openedAt.set(page, Date.now());
@@ -723,6 +752,16 @@ export const test = base.extend({
     const records = [];
     const pace = Number(process.env.SPECSHEET_PACE ?? runConfig()?.pace ?? 0);
     const opened = openedAt.get(page) ?? Date.now();
+
+    /** Take a step's screenshot, or give up on it after `limit` milliseconds. */
+    const shoot = async (record, limit) => {
+      const from = Date.now() - opened;
+      const taking = capture(page, testInfo, record);
+      record.screenshot = await (limit ? within(taking, limit) : taking);
+      // A full-page screenshot can leave a squashed frame in the recording. Note
+      // when it was taken, so that moment can be cut from the video.
+      if (pace > 0 && record.capture === 'page') record.shotAt = [from, Date.now() - opened];
+    };
 
     const step = async (title, meta, body) => {
       if (typeof meta === 'function') {
@@ -762,7 +801,8 @@ export const test = base.extend({
         answer: meta?.answer ?? null,
         capture: captureMode,
         attach: meta?.attach !== false,
-        status: 'passed',
+        // Until all of it has run. The reporter says what became of a step that never got there.
+        status: 'running',
         error: null,
         screenshot: null,
         durationMs: 0,
@@ -839,22 +879,50 @@ export const test = base.extend({
         if (record.capture !== 'none') {
           // A downloaded file is shown over what the window shows, so that is what to capture.
           if (filesShown.has(page) && meta?.capture === undefined) record.capture = 'viewport';
-          const from = Date.now() - opened;
-          record.screenshot = await capture(page, testInfo, record);
-          // A full-page screenshot can leave a squashed frame in the recording. Note
-          // when it was taken, so that moment can be cut from the video.
-          if (pace > 0 && record.capture === 'page') record.shotAt = [from, Date.now() - opened];
+          await shoot(record);
         }
         await hideFile(page);
       }
+      record.status = 'passed';
     };
 
     await use(step);
 
+    // Playwright does not wait for a scenario whose time is up, and the scenario does not stop
+    // by itself. So note where it is now, before it goes on.
+    const cut = records.filter((record) => record.status === 'running');
+    const noted = records.map((record) => ({ ...record }));
+    for (const { index, startedAt } of cut) noted[index].durationMs = Date.now() - opened - startedAt;
+    if (cut.length && testInfo.status !== 'passed') {
+      // Finish the step it was in. The page is still open, and shows what it was stuck on.
+      // A page that hangs does not answer, and there is only as much time for all of this as
+      // the scenario had. So give up on each part in time to write down what happened.
+      const patience = Math.min(10000, (testInfo.timeout || 30000) / 4);
+      const last = noted[cut.at(-1).index];
+      if (last.capture !== 'none') await shoot(last, patience);
+      // What the step was waiting for comes out when the wait ends: once the page is closed.
+      const late = testInfo.errors.map((error) => /Test timeout of \d+ms exceeded/.exec(error.message)?.[0]).find(Boolean);
+      if (late) {
+        // That also ends what the step had started and was not waiting for yet, such as
+        // page.waitForResponse() before a click. Playwright takes an error nobody handles for
+        // a crash, and stops before the steps are written down.
+        await quietly(async () => {
+          await within(page.context().close({ reason: `${late}.` }).catch(() => {}), patience);
+          await until(() => cut.every((record) => record.status !== 'running'), patience);
+        });
+        for (const { index, error } of cut) noted[index].error = error;
+      }
+    }
+
     await testInfo.attach('specsheet-steps', {
-      body: JSON.stringify(records),
+      body: JSON.stringify(noted),
       contentType: 'application/json',
     });
+
+    // The scenario went on without waiting for the step, so nothing in it was checked.
+    if (cut.length && testInfo.status === 'passed') {
+      throw new Error(`step("${cut[0].title}") had not finished when the scenario ended. Is there an "await" in front of step()?`);
+    }
   },
 });
 
