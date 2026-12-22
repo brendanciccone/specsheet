@@ -82,7 +82,8 @@ the handoff is built from it.
 
 1. **Write titles, screens, states and ids as plain quoted strings.** No variables, no
    template strings, no string joins. The size check reads them as text.
-2. **Put the options before the function.** `step('...', { screen: '...', state: '...' }, async () => { ... })`.
+2. **Put the options before the function, and `await` before every step.**
+   `await step('...', { screen: '...', state: '...' }, async () => { ... })`.
 3. **Every "Then" step needs at least one `expect`.** A "Then" with no check is reported
    as unverified. Import `expect` from `specsheet`, as above, and check the element the
    step is about with a locator: in the video, the page scrolls to what a passing check

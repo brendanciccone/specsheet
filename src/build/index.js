@@ -4,12 +4,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { ATTACH_KINDS, launchOptions, loadConfig, loadRequirements } from '../config.js';
+import { ATTACH_KINDS, JIRA_COMMENT_LIMIT, launchOptions, loadConfig, loadRequirements } from '../config.js';
 import { readStaticFlows } from '../check.js';
 import { fingerprint, readJson, slug, writeFile } from '../util.js';
 import { featureText } from './gherkin.js';
 import { FIT_LABELS, renderFlowSvg } from './graph.js';
-import { checklistMarkdown, commentSections, fileName, imageMarker, splitComment } from './markdown.js';
+import { checklistMarkdown, commentSections, fileName, hasPlace, splitComment } from './markdown.js';
 import { buildModel, formatFindings } from './model.js';
 import { renderPage } from './page.js';
 
@@ -20,17 +20,13 @@ export function hasFfmpeg() {
   return spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0;
 }
 
+const pair = (value) => Array.isArray(value) && value.length === 2 && value.every(Number.isFinite);
+
 /**
  * The moments a full-page screenshot was taken, in seconds from the start of a scenario's
  * recording, with a margin either side. The page is still at those moments, so cutting
  * them is not noticed, and it removes the squashed frame a screenshot can leave behind.
  */
-export function shotCuts(steps) {
-  return tidyCuts(shotSpans(steps));
-}
-
-const pair = (value) => Array.isArray(value) && value.length === 2 && value.every(Number.isFinite);
-
 function shotSpans(steps) {
   const cuts = [];
   for (const step of steps ?? []) {
@@ -335,27 +331,35 @@ export async function build(dir, { png = true, videos, log = () => {} } = {}) {
     files.push({ path: relative, name: fileName(relative), bytes: fs.statSync(file).size, description, kind, ...more });
   };
 
-  // Screenshots: one file per screen, state and screen size.
-  const canonical = new Map();
-  let number = 0;
+  // Screenshots: one file per screen, state and screen size. Flows that show the same one share it.
+  const shown = new Map();
   for (const flow of model.flows) {
     for (const screen of flow.screens) {
       for (const state of screen.states) {
         for (const viewport of config.viewports) {
-          const shots = state.shots.filter((shot) => shot.viewport?.name === viewport.name);
-          const best = shots.find((shot) => shot.verified) ?? shots[0];
-          if (!best || !fs.existsSync(best.file)) continue;
-          number += 1;
-          const name = `${String(number).padStart(2, '0')}-${slug(screen.name)}--${slug(state.name)}.${slug(viewport.name)}.png`;
-          const target = path.join(out, 'screens', name);
-          fs.mkdirSync(path.dirname(target), { recursive: true });
-          fs.copyFileSync(best.file, target);
-          canonical.set(`${viewport.name}::${screen.name}/${state.name}`, `screens/${name}`);
-          if (viewport.name === config.viewports[0].name) state.outFile = `screens/${name}`;
-          add(target, `${screen.name}, ${state.name} (${viewport.name}, ${viewport.width} × ${viewport.height})`, 'screenshot', { attach: state.attach !== false });
+          const shots = state.shots.filter((shot) => shot.viewport?.name === viewport.name && fs.existsSync(shot.file));
+          if (!shots.length) continue;
+          const key = `${viewport.name}::${screen.name}/${state.name}`;
+          if (!shown.has(key)) shown.set(key, { screen, viewport, states: [], shots: [] });
+          shown.get(key).states.push(state);
+          shown.get(key).shots.push(...shots);
         }
       }
     }
+  }
+  const canonical = new Map();
+  let number = 0;
+  for (const [key, { screen, viewport, states, shots }] of shown) {
+    // One that may go to the ticket comes first, then one that was taken after a check.
+    const [best] = shots.sort((a, b) => b.attach - a.attach || b.verified - a.verified);
+    number += 1;
+    const name = `${String(number).padStart(2, '0')}-${slug(screen.name)}--${slug(states[0].name)}.${slug(viewport.name)}.png`;
+    const target = path.join(out, 'screens', name);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.copyFileSync(best.file, target);
+    canonical.set(key, `screens/${name}`);
+    if (viewport.name === config.viewports[0].name) for (const state of states) state.outFile = `screens/${name}`;
+    add(target, `${screen.name}, ${states[0].name} (${viewport.name}, ${viewport.width} × ${viewport.height})`, 'screenshot', { attach: best.attach });
   }
 
   // Point every step's screenshot at its file, and keep the screenshots of failed steps.
@@ -486,33 +490,26 @@ export async function build(dir, { png = true, videos, log = () => {} } = {}) {
   add(checklistFile, 'Acceptance checklist', 'checklist');
 
   // User flow.
-  let flowImage = null;
-  let flowSvg = null;
-  if (model.flows.length) {
-    const svg = renderFlowSvg(model);
-    flowSvg = svg;
-    const svgFile = path.join(out, 'flow.svg');
-    writeFile(svgFile, svg);
+  const flowSvg = model.flows.length ? renderFlowSvg(model) : null;
+  if (flowSvg) {
+    let flowFile = path.join(out, 'flow.svg');
+    writeFile(flowFile, flowSvg);
     if (png) {
       const pngFile = path.join(out, 'flow.png');
-      const width = Number(/width="(\d+(?:\.\d+)?)"/.exec(svg)?.[1] ?? 1200);
+      const width = Number(/width="(\d+(?:\.\d+)?)"/.exec(flowSvg)?.[1] ?? 1200);
       try {
-        await renderPng(svg, pngFile, width, config.browser);
-        add(pngFile, 'User flow', 'flow');
-        flowImage = `data:image/png;base64,${fs.readFileSync(pngFile).toString('base64')}`;
+        await renderPng(flowSvg, pngFile, width, config.browser);
+        flowFile = pngFile;
       } catch (error) {
         log(`Could not render flow.png (${error.message}). flow.svg was written.`);
       }
     }
-    if (!flowImage) {
-      add(svgFile, 'User flow', 'flow');
-      flowImage = `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
-    }
+    add(flowFile, 'User flow', 'flow');
   }
 
-  // The page. It lists the other files, so it is written last and added to the list first.
+  // The page names the other files, so it is written last. It goes first in the list.
   const pageFile = path.join(out, 'handoff.html');
-  writeFile(pageFile, renderPage(model, { flowImage, flowSvg, files, icon: iconMarkup() }));
+  writeFile(pageFile, renderPage(model, { flowSvg, files, icon: iconMarkup() }));
   files.unshift({
     path: 'handoff.html',
     name: 'handoff.html',
@@ -526,14 +523,13 @@ export async function build(dir, { png = true, videos, log = () => {} } = {}) {
   const kinds = new Set(config.comment.attach.map((name) => ATTACH_KINDS[name]));
   const offered = files.filter((file) => kinds.has(file.kind) && file.attach !== false);
   const omit = [...new Set([...config.omit, ...config.comment.omit])];
-  const sections = commentSections(model, offered, { omit, images: config.comment.images });
-  const comments = splitComment(sections, config.commentLimit);
-  // A picture that has its place in the text is uploaded to be shown there. With every
-  // picture inline, one that found no place, because its section is left out, is not sent.
-  const placed = sections.join('\n');
+  const sections = commentSections(model, offered, { omit });
+  const comments = splitComment(sections, JIRA_COMMENT_LIMIT);
+  // A picture is uploaded to be shown in its place in the text. One that found no place,
+  // because its section is left out, is not sent.
   const attachments = offered
-    .map((file) => ({ ...file, inline: ['screenshot', 'flow'].includes(file.kind) && placed.includes(imageMarker(file.path)) }))
-    .filter((file) => file.inline || config.comment.images !== 'inline' || !(file.kind === 'screenshot' || file.path === 'flow.png'))
+    .map((file) => ({ ...file, inline: hasPlace(file, sections) }))
+    .filter((file) => file.inline || !(file.kind === 'screenshot' || file.path === 'flow.png'))
     .map(({ attach, ...file }) => file);
   const commentFiles = comments.map((text, index) => {
     const name = index === 0 ? 'comment.md' : `comment-${index + 1}.md`;
@@ -552,9 +548,7 @@ export async function build(dir, { png = true, videos, log = () => {} } = {}) {
         passed: model.passed,
         counts: model.counts,
         comment: commentFiles,
-        commentLimit: config.commentLimit,
-        // "inline": each picture has a line in the comment that marks its place.
-        images: config.comment.images,
+        commentLimit: JIRA_COMMENT_LIMIT,
         omitted: omit,
         attachments,
         totalBytes: attachments.reduce((sum, file) => sum + file.bytes, 0),

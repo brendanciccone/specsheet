@@ -103,16 +103,50 @@ export function viewportLabel(viewport) {
   return `${viewport.name}, ${viewport.width} × ${viewport.height}`;
 }
 
-/** Strip terminal colour codes and Playwright's call log from an error message. */
+// What Playwright's call log says an action was waiting for, and what was in its way. Only
+// lines of these two kinds are ever repeated: the log also has the headers of a request and
+// the text typed into a field, passwords included.
+const TARGET = /^(?:waiting for|navigating to) /;
+const TROUBLE =
+  /^(?:element (?:is not|is outside|was detached)|did not find some options|option being selected is not|performing \w+ action$|waiting for (?:scheduled navigations|.*navigation to finish))|intercepts pointer events$/;
+
+/**
+ * What an action was waiting for when it was cut short, from Playwright's call log: the
+ * control it looked for, and the last thing that was wrong with it. Only the log says so.
+ * The rest of it is the same few lines again for every try.
+ */
+function waitedFor(log) {
+  const lines = log.split('\n').map((line) => line.replace(/^\s*(?:- )?(?:\d+ × )?/, '').trim());
+  const target = lines.find((line) => TARGET.test(line));
+  // What was wrong before a new page opened no longer is.
+  const since = lines.slice(lines.findLastIndex((line) => line.startsWith('navigated to')) + 1);
+  const trouble = since.findLast((line) => TROUBLE.test(line));
+  const missing = /^waiting for (?:getBy|locator\()/.test(target ?? '') && !since.some((line) => line.startsWith('locator resolved to'));
+  return [target, trouble ?? (missing ? 'element not found' : null)].filter(Boolean);
+}
+
+// Long enough for the lines of a comparison that say what the page really showed.
+const ERROR_LINES = 24;
+
+// An action that was still waiting when its own time was up, or the scenario's.
+const CUT_SHORT = /timeout (?:of )?\d+ms exceeded|: Test ended\./i;
+
+/**
+ * An error message without terminal colour codes and Playwright's call log. An action that
+ * was cut short keeps the part of the log that says what it was waiting for. A check says so
+ * by itself.
+ */
 export function cleanError(message) {
   if (!message) return null;
-  const text = String(message)
-    // eslint-disable-next-line no-control-regex
-    .replace(/\u001b\[[0-9;]*m/g, '')
-    .split('\nCall log:')[0]
-    .trim();
-  const lines = text.split('\n').map((line) => line.trimEnd()).filter(Boolean);
-  return lines.slice(0, 6).join('\n');
+  // eslint-disable-next-line no-control-regex
+  let [head, log = ''] = String(message).replace(/\u001b\[[0-9;]*m/g, '').split(/\n(?:Call log:|=+ logs =+)/);
+  const cut = CUT_SHORT.test(head);
+  // What the browser wrote about itself. It says why a browser did not start, and nothing here.
+  if (cut) head = head.split('\nBrowser logs:')[0];
+  const lines = head.split('\n').map((line) => line.trimEnd()).filter((line) => line.trim());
+  if (cut && !/^Locator:/m.test(head)) lines.push(...waitedFor(log).filter((line) => !head.includes(line)));
+  if (lines.length > ERROR_LINES) lines.splice(ERROR_LINES, Infinity, `(${lines.length - ERROR_LINES} more lines)`);
+  return lines.join('\n').trim();
 }
 
 /** Seconds as minutes and seconds, for example 1:05. */

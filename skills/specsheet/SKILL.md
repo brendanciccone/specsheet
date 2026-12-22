@@ -58,7 +58,7 @@ handoff files. No model is involved in a run.
 The skill is the only thing the user installs. You set up the rest, in the project that
 holds the design, before step 1.
 
-This skill needs Specsheet 0.5.0 or later.
+This skill needs Specsheet 0.6.0 or later.
 
 1. Run `npx --no specsheet version`. Write it exactly so: `npx` keeps `--version` for
    itself and prints its own.
@@ -86,12 +86,13 @@ This skill needs Specsheet 0.5.0 or later.
    `yarn add -D` instead of `npm install --save-dev`.
 5. Run `npx specsheet doctor`. It starts the browser, records a moment of video and
    looks for `ffmpeg`, and says what to do about anything missing. On a work network the
-   browser download is often blocked. `doctor` then names a browser already on the
-   computer, and you set `"browser": "chrome"` or `"msedge"` in `specsheet.config.json`
-   once the handoff folder exists. If it says videos cannot be recorded, the user chooses:
+   browser download is often blocked. Then use one already on the computer: set
+   `"browser": "chrome"` or `"msedge"` in `specsheet.config.json` once the handoff folder
+   exists. If it says videos cannot be recorded, the user chooses:
    `npx playwright install ffmpeg`, or `"videos": "none"`.
 
-Do this once per project. Later handoffs in the same project start at step 1.
+Do this once per project, except the version check: do that before every handoff, and
+before posting one from an earlier session.
 
 Each handoff lives in its own folder in the project, named after the ticket:
 `handoff/<TICKET-KEY>/`. Create it with `npx specsheet init handoff/<TICKET-KEY>`.
@@ -124,11 +125,12 @@ Then ask once, in one message, with the likely answers filled in:
 > This ticket's design is desktop, 1440 × 900. Mock data. Gherkin in the ticket. One
 > walkthrough video for the flow.
 > The prototype runs at http://localhost:3000 and you start it. It needs nothing else.
-> For the ticket: every section except open questions and "To be aware of", which stay
-> on the handoff page for you. Pictures in the comment, under the scenario each belongs
-> to. Attached: the handoff page, the video and the feature file.
-> I'll post the comment with the pictures in place and attach the files. If Jira refuses
-> the upload, I'll post the text and give you the files to drag in.
+> For the ticket: every section except "To be aware of", which the attached handoff page
+> opens with. If open questions are left at the end, I'll ask then whether they go in.
+> In the comment: the video, and the pictures under the scenario each belongs to.
+> Attached: the handoff page and the feature file.
+> I'll upload them all. If Jira refuses, I'll post the text and give you the files to
+> drag in.
 > Confirm or change?
 
 - **Screen size** comes from this ticket's design: frame sizes in Figma, Paper or Claude
@@ -143,9 +145,9 @@ Then ask once, in one message, with the likely answers filled in:
   scenario (`scenario`), or no videos (`none`). The walkthrough plays every scenario in
   order, and the handoff lists the time each one starts. Suggest `scenario` only when the
   user wants to attach clips separately. If the user changes their mind after a run, do
-  not run again: `npx specsheet build handoff/<TICKET-KEY> --videos <choice>` remakes the
-  videos from the recordings of the last run in a few seconds. The exception is `none`,
-  which records nothing: going from `none` to videos needs a new run.
+  not run again: change `videos` in the config, and `npx specsheet build handoff/<TICKET-KEY>`
+  remakes the videos from the recordings of the last run in a few seconds. The exception
+  is `none`, which records nothing: going from `none` to videos needs a new run.
   If `doctor` said `ffmpeg` is missing, say so in the same message and give the choice:
   install it now (show the command `doctor` printed, and let the user run it or tell you
   to), or carry on with one video per scenario. Never install it without a yes. It is
@@ -157,11 +159,11 @@ Then ask once, in one message, with the likely answers filled in:
   `webServer` stays `null`, and any other address it needs goes in `servers`. See "A
   prototype that runs somewhere else" in
   [reference/starting-points.md](reference/starting-points.md).
-- **What goes to the ticket.** Which sections, whether the pictures sit in the comment
-  or are attached, which files go with it, and whether open questions go in. The
-  defaults are the ones in the message above. See "What goes to the ticket" in
-  [reference/jira.md](reference/jira.md) for the settings. Ask this once, here, and not
-  again at the end.
+- **What goes to the ticket.** Which sections, and which files go with them. The defaults
+  are the ones in the message above. See "What goes to the ticket" in
+  [reference/jira.md](reference/jira.md) for the settings. Ask this once, here, and not again at the end. Open questions are the
+  exception: there are none yet, so step 11 asks about them. Until then keep `questions`
+  in `comment.omit`: a list you write there replaces the default one.
 
 Write the answers to `specsheet.config.json`.
 
@@ -252,11 +254,10 @@ instead of repeating it in every scenario.
 npx specsheet check handoff/<TICKET-KEY>
 ```
 
-It warns above 12 scenarios or 8 screens, and its notes say which flows and which
-requirements hold the most scenarios. On a `WARNING`, first look for scenarios that should
-not be there: standard behaviour (rule 9), and two scenarios that prove the same thing.
-Then show the warning and recommend a split along the lines its notes give. A separate
-story is a separate handoff folder. If the user wants to continue as one, do.
+It warns above 12 scenarios or 8 screens. On a `WARNING`, first look for scenarios that
+should not be there: standard behaviour (rule 9), and two scenarios that prove the same
+thing. Then show the warning and recommend a split, by flow or by group of requirements. A
+separate story is a separate handoff folder. If the user wants to continue as one, do.
 
 ### 8. Run, and handle the findings
 
@@ -269,7 +270,8 @@ the user:
 
 | Finding | What it means | What to do |
 |---|---|---|
-| Failed step | The prototype does not do what the scenario says | Work out with the user which one is wrong. Fix that one. Never loosen a check to pass |
+| Failed step | The prototype does not do what the scenario says. The lines under it name what was missing or what the page showed instead | Work out with the user which one is wrong. Fix that one. Never loosen a check to pass. If all it says is that the scenario ran out of time, see whether a page never opened: that is a fault in the prototype. If not, split the scenario, or raise `timeout` in the config |
+| Scenario that failed outside its steps | Something before, between or after the steps went wrong, so no step can show it | An action or a check that is not inside a step: move it into the step it belongs to, run again, and handle it as a failed step. A mistake in the scenario file: put right what the line under it says |
 | Unverified "Then" step | The step has no check, so nothing was proven | Add a check for what the step claims |
 | State never reached | A state was declared and no step lands on it | If neither the ticket nor a frame calls for it, take it out of `states`. Otherwise ask the user: design it, mark it not applicable with a reason, or leave it flagged. The handoff already reports a flagged state, so it needs no open question as well |
 | Requirement not proven | No passing scenario covers it | Add a scenario, or ask the user whether it is out of scope |
@@ -315,9 +317,8 @@ it names the ones that do not end in a question mark or have no `who` or no `def
 Put those right, then show the user the list. A question the user answers on the spot
 comes off it: the answer goes into the requirement or its `note`.
 
-The questions are for the user. They appear on the handoff page and stay out of the
-ticket, unless the user asked for them there in step 2 or asks now. The user decides
-which to raise, and with whom.
+The questions are for the user, who decides which to raise, and with whom. They stay out
+of the handoff page and the comment until the user says they go in, which step 11 asks.
 
 ### 10. Final run
 
@@ -341,6 +342,12 @@ Give the user the full paths the run printed under "To look at it yourself", and
 them to open the page and watch the video once before anything is posted. You have not
 seen either (rule 1), and they catch what text cannot: a picture that looks wrong, a
 video that drags.
+
+When there are open questions, the run says whether they are in or were left out. Ask
+whether they go in, unless the user has already said. It is the page and the comment, or
+neither: the page goes to the ticket too. On a yes, change the setting the run names and
+run `npx specsheet build handoff/<TICKET-KEY>`. If you are about to show the Jira preview,
+ask there instead, in the same message.
 
 In a git repository, also say which files are new: the handoff folder (git ignores its
 `out/`), the prototype if you built one, and the dev dependency in `package.json`. Leave

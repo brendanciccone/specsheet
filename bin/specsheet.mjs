@@ -9,7 +9,8 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { build, hasFfmpeg } from '../src/build/index.js';
 import { formatSizeCheck, readStaticFlows, sizeCheck } from '../src/check.js';
-import { CONFIG_FILE, REQUIREMENTS_FILE, VIDEO_MODES, loadConfig } from '../src/config.js';
+import { questionsNote } from '../src/build/model.js';
+import { CONFIG_FILE, JIRA_COMMENT_LIMIT, REQUIREMENTS_FILE, VIDEO_MODES, loadConfig } from '../src/config.js';
 import { browserReport, environmentProblem, neededAddresses, unanswered, unansweredText } from '../src/doctor.js';
 import { formatBytes, plural, readJson, viewportLabel, writeFile } from '../src/util.js';
 
@@ -33,10 +34,10 @@ Options
   --project     For "install-skill": put the skill in this project's .claude folder, not your own.
 
 Exit codes for "run"
-  0  every scenario passed     1  at least one step failed     2  the run could not start
+  0  every scenario passed     1  at least one failed     2  the run could not start
 Exit codes for "doctor"
   0  a run can start as things are
-  1  it cannot: the chosen browser does not start (even if another one would), or videos are wanted and cannot be recorded
+  1  it cannot: the chosen browser does not start, or videos are wanted and cannot be recorded
 `;
 
 function parseArgs(argv) {
@@ -62,6 +63,13 @@ function videoMode(flags) {
   if (flags.videos === undefined) return undefined;
   if (!VIDEO_MODES.includes(flags.videos)) throw new Error(`--videos must be one of ${VIDEO_MODES.join(', ')}.`);
   return flags.videos;
+}
+
+/** The number of screens in the design, for the early size check. */
+function screenCount(flags) {
+  if (flags.screens === undefined) return undefined;
+  if (!/^\d+$/.test(flags.screens)) throw new Error('--screens needs the number of screens in the design, for example --screens 6.');
+  return Number(flags.screens);
 }
 
 const VERSION = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
@@ -135,28 +143,16 @@ function init(target, flags) {
       2,
     )}\n`,
   );
-  writeFile(
-    path.join(dir, 'scenarios', 'example.scenario.js'),
-    `import { expect, flow, scenario } from 'specsheet';
-
-flow('Name of the flow', { states: { 'screen-name': ['ready'] } }, () => {
-  scenario('Name of the scenario', { covers: ['R1'] }, async ({ page, step }) => {
-    await step('Given I am on the page', { screen: 'screen-name', state: 'ready' }, async () => {
-      await page.goto('/');
-      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-    });
-  });
-});
-`,
-  );
+  // Empty, with no example in it: an example counts as a scenario. The early size check would
+  // take the scenarios for written, and a run would hand the example off with the real ones.
+  fs.mkdirSync(path.join(dir, 'scenarios'), { recursive: true });
   // Everything a run writes can be made again, and it is large: keep it out of git.
   writeFile(path.join(dir, '.gitignore'), 'out/\n');
-  console.log(`Created ${path.relative(process.cwd(), dir) || '.'} with ${CONFIG_FILE}, ${REQUIREMENTS_FILE}, scenarios/example.scenario.js and a .gitignore for out/`);
+  console.log(`Created ${path.relative(process.cwd(), dir) || '.'} with ${CONFIG_FILE}, ${REQUIREMENTS_FILE}, an empty scenarios folder and a .gitignore for out/`);
 }
 
 function printFiles(built) {
-  const { files, commentFiles, out } = built;
-  const limit = loadConfig(path.dirname(out)).commentLimit;
+  const { files, commentFiles, model, out } = built;
   console.log(`\nFiles in ${path.relative(process.cwd(), out) || '.'}:`);
   for (const file of files.filter((item) => ['page', 'flow', 'checklist', 'feature'].includes(item.kind))) {
     console.log(`  ${file.path} (${formatBytes(file.bytes)})`);
@@ -166,9 +162,11 @@ function printFiles(built) {
   if (screenshots.length) console.log(`  screens/ ${plural(screenshots.length, 'screenshot')} (${formatBytes(screenshots.reduce((sum, file) => sum + file.bytes, 0))})`);
   if (videos.length) console.log(`  videos/ ${plural(videos.length, 'video')} (${formatBytes(videos.reduce((sum, file) => sum + file.bytes, 0))})`);
   for (const comment of commentFiles) {
-    console.log(`  ${comment.path} (${comment.chars.toLocaleString('en-US')} of ${limit.toLocaleString('en-US')} characters for one Jira comment)`);
+    console.log(`  ${comment.path} (${comment.chars.toLocaleString('en-US')} of ${JIRA_COMMENT_LIMIT.toLocaleString('en-US')} characters for one Jira comment)`);
   }
   console.log('  manifest.json lists every file that goes to the ticket with its size, for the preview before posting.');
+  const questions = questionsNote(model, loadConfig(path.dirname(out)));
+  if (questions) console.log(`\n${questions}`);
   // Full paths, so the person handing off can open the result and judge it with their own eyes.
   console.log('\nTo look at it yourself, open:');
   console.log(`  ${path.join(out, 'handoff.html')}`);
@@ -273,8 +271,7 @@ async function main() {
   }
   if (command === 'check') {
     const dir = resolveFolder(target);
-    const screens = flags.screens !== undefined ? Number(flags.screens) : undefined;
-    console.log(formatSizeCheck(sizeCheck(dir, { screens })) + videoNote(videoMode(flags) ?? loadConfig(dir).videos));
+    console.log(formatSizeCheck(sizeCheck(dir, { screens: screenCount(flags) })) + videoNote(videoMode(flags) ?? loadConfig(dir).videos));
     return;
   }
   if (command === 'run') return run(target, flags);

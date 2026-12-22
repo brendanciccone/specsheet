@@ -1,15 +1,42 @@
 // Turns the raw results of a run into the model every output is rendered from.
 
-import { clock, openQuestion, resolveKeywords, viewportLabel } from '../util.js';
+import { CONFIG_FILE, pageOmit } from '../config.js';
+import { clock, openQuestion, plural, resolveKeywords, viewportLabel } from '../util.js';
 
 const stateKey = (screen, state) => `${screen}/${state ?? ''}`;
+
+/**
+ * The steps in a scenario's source text that come after the last one that ran. The run is
+ * followed there by title, not by count: a step inside an `if` can be in the source and not in
+ * the run. One whose title is not there in those words counts as the next step.
+ */
+function neverRan(source, steps, passed) {
+  const titles = source.map((item) => item.title.trim());
+  const ran = steps.map((step) => step.title);
+  let found = 0;
+  let next = 0;
+  for (const [index, title] of ran.entries()) {
+    const ahead = titles.indexOf(title, found);
+    // One that stands further back is from a loop or a function. The run goes on from there,
+    // unless it only does again what it did before.
+    const at = ahead < 0 ? titles.indexOf(title) : ahead;
+    if (at < 0) next += 1;
+    else if (at === ahead || ran.indexOf(title) === index) found = next = at + 1;
+  }
+  // A scenario that passed lists no more than its number of steps leaves over.
+  if (passed) next = Math.max(next, ran.length);
+  // The same words twice are two steps. One that ran as often as it is written so far has run.
+  const times = (list, title) => list.filter((item) => item === title).length;
+  return source.filter((_, index) => index >= next && times(titles.slice(0, index + 1), titles[index]) > times(ran, titles[index]));
+}
 
 function buildScenario(raw, staticScenario) {
   const steps = raw.steps.map((step) => ({ ...step }));
 
-  // A failed step stops the scenario. Add the steps that never ran, from the source text.
-  if (staticScenario && staticScenario.steps.length > steps.length) {
-    for (const missing of staticScenario.steps.slice(steps.length)) {
+  // A failed step stops the scenario. Add the steps that never ran, from the source text. A
+  // scenario that passed can have some too: at its end, or all of them, for another screen size.
+  if (staticScenario) {
+    for (const missing of neverRan(staticScenario.steps, steps, raw.status === 'passed')) {
       steps.push({
         index: steps.length,
         title: missing.title,
@@ -53,28 +80,35 @@ function buildScenario(raw, staticScenario) {
     // A state only counts as shown when every step that lands on it passed.
     const groupPassed = group.every((item) => item.status === 'passed');
     for (const item of group) item.groupPassed = groupPassed;
-    const shown = group[group.length - 1];
-    if (shown.screenshot) {
-      shown.shot = {
-        file: shown.screenshot,
-        screen: shown.screen,
-        state: shown.state,
-        failed: shown.status === 'failed',
+    for (const item of group) {
+      // A step can fail and the scenario go on, after a soft check. Its own screenshot shows why.
+      const failed = item.status === 'failed';
+      if (!item.screenshot || (item !== group.at(-1) && !failed)) continue;
+      item.shot = {
+        file: item.screenshot,
+        screen: item.screen,
+        state: item.state,
+        failed,
         // A step can keep its screenshot on the page and out of what goes to the ticket.
-        attach: shown.attach !== false,
-        verified: groupPassed && group.some((item) => item.checks > 0),
+        attach: item.attach !== false,
+        verified: groupPassed && group.some((other) => other.checks > 0),
       };
     }
     index = last + 1;
   }
 
+  // With a failed step, a scenario has not passed, whatever the run made of it.
+  const failed = steps.some((step) => step.status === 'failed');
+  const passed = raw.status === 'passed' && !failed;
   return {
     title: raw.title,
     flow: raw.flow,
     covers: raw.covers ?? [],
     viewport: raw.viewport,
     viewportLabel: viewportLabel(raw.viewport),
-    status: raw.status === 'passed' ? 'passed' : 'failed',
+    status: passed ? 'passed' : 'failed',
+    // It started and failed, and no step did: the error came from somewhere around them.
+    outside: steps.length > 0 && !passed && !failed && raw.status !== 'skipped',
     rawStatus: raw.status,
     error: raw.error,
     durationMs: raw.durationMs,
@@ -166,10 +200,6 @@ export function buildModel({ results, config, requirements, openQuestions = [], 
       screen.states.push({ name: entry.state, declared: false, status: 'failing', reason: null, shots: [] });
     }
     flow.screens = [...screens.values()];
-    // A state's screenshot goes to the ticket unless every step that shows it says not to.
-    for (const screen of flow.screens) {
-      for (const state of screen.states) state.attach = !state.shots.length || state.shots.some((shot) => shot.attach !== false);
-    }
   }
 
   const allScenarios = flows.flatMap((flow) => flow.scenarios);
@@ -190,11 +220,14 @@ export function buildModel({ results, config, requirements, openQuestions = [], 
   });
 
   // `video` is filled in by the build, once the videos exist to be looked at.
-  const findings = { failedSteps: [], unverified: [], missingStates: [], uncovered: [], unknownIds: [], noSteps: [], video: [] };
+  const findings = { failedSteps: [], outside: [], unverified: [], missingStates: [], uncovered: [], unknownIds: [], noSteps: [], video: [] };
   for (const flow of flows) {
     for (const scenario of flow.scenarios) {
       if (scenario.steps.length === 0) {
         findings.noSteps.push({ flow: flow.name, scenario: scenario.title, error: scenario.error });
+      }
+      if (scenario.outside) {
+        findings.outside.push({ flow: flow.name, scenario: scenario.title, viewport: scenario.viewportLabel, error: scenario.error });
       }
       for (const step of scenario.steps) {
         if (step.status === 'failed') {
@@ -227,6 +260,7 @@ export function buildModel({ results, config, requirements, openQuestions = [], 
       list.findIndex((other) => other.scenario === item.scenario && other.step === item.step) === index,
   );
 
+  const questions = openQuestions.map(openQuestion).filter((entry) => entry.question);
   const executed = allScenarios.flatMap((scenario) => scenario.steps);
   const counts = {
     flows: flows.length,
@@ -240,6 +274,7 @@ export function buildModel({ results, config, requirements, openQuestions = [], 
     requirementsCovered: requirementRows.filter((item) => item.status === 'covered').length,
     statesReached: flows.flatMap((flow) => flow.screens.flatMap((screen) => screen.states)).filter((s) => s.status === 'reached').length,
     statesMissing: findings.missingStates.length,
+    openQuestions: questions.length,
   };
 
   return {
@@ -249,13 +284,13 @@ export function buildModel({ results, config, requirements, openQuestions = [], 
       design: config.design,
       data: config.data,
       format: config.format,
-      omit: config.omit ?? [],
+      omit: pageOmit(config),
       viewports: config.viewports,
       viewportLabels: config.viewports.map(viewportLabel),
       ranAt: results.finishedAt,
     },
     requirements: requirementRows,
-    openQuestions: openQuestions.map(openQuestion).filter((entry) => entry.question),
+    openQuestions: questions,
     assumed,
     flows,
     findings,
@@ -271,6 +306,22 @@ export function videoFindingText(item) {
   const where = [`scenario ${item.number}`, item.step ? `${item.before ? 'before' : 'during'} "${item.step}"` : null].filter(Boolean).join(', ');
   const file = item.file ? ` of ${item.file}` : '';
   return `Video: ${Math.round(item.seconds)} s ${what} at ${clock(item.at)}${file} (${where})`;
+}
+
+/**
+ * Where the open questions are, to say at the end of a run. They are kept out of the page and
+ * the comment until the person handing off is asked. Null when there are none, or when the
+ * config leaves the section out altogether.
+ */
+export function questionsNote(model, config) {
+  const count = model.openQuestions.length;
+  if (!count || config.omit.includes('questions')) return null;
+  if (!config.comment.omit.includes('questions')) return `${plural(count, 'open question')} on the page and in the comment.`;
+  const omit = config.comment.omit.filter((name) => name !== 'questions');
+  return (
+    `${plural(count, 'open question')} left out of the page and the comment. Ask the person handing off whether to include ${count === 1 ? 'it' : 'them'}.\n` +
+    `To include ${count === 1 ? 'it' : 'them'} in both: set "omit" under "comment" to ${JSON.stringify(omit)} in ${CONFIG_FILE}, then run "specsheet build <folder>".`
+  );
 }
 
 /** The findings as short plain text, for the terminal and for Claude to read. */
@@ -301,6 +352,13 @@ export function formatFindings(model) {
       if (item.error) lines.push(...item.error.split('\n').map((line) => `      ${line}`));
     }
   }
+  if (findings.outside.length) {
+    lines.push('', 'Scenarios that failed outside their steps (something before, between or after them went wrong):');
+    for (const item of findings.outside) {
+      lines.push(`  - ${item.flow} / ${item.scenario} (${item.viewport})`);
+      if (item.error) lines.push(...item.error.split('\n').map((line) => `      ${line}`));
+    }
+  }
   if (findings.unverified.length) {
     lines.push('', 'Unverified "Then" steps (no check inside the step):');
     for (const item of findings.unverified) lines.push(`  - ${item.scenario}: ${item.step}`);
@@ -326,6 +384,7 @@ export function formatFindings(model) {
   const clean =
     !findings.video?.length &&
     !findings.failedSteps.length &&
+    !findings.outside.length &&
     !findings.unverified.length &&
     !findings.missingStates.length &&
     !findings.uncovered.length &&

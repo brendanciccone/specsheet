@@ -741,8 +741,8 @@ function nodeSvg(node, position, isStart, chips, prefix, size) {
   // One group per node, so the handoff page can make each screen clickable.
   const label = [node.screen, node.state].filter(Boolean).join(' · ');
   return (
-    `<g class="flow-node${node.missing ? ' flow-node-missing' : ''}" tabindex="0" role="button" ` +
-    `data-label="${escapeHtml(label)}" data-file="${escapeHtml(node.outFile ?? '')}" data-note="${escapeHtml(node.note ?? '')}">` +
+    // On the page, a box opens its screenshot.
+    `<g class="flow-node${node.missing ? ' flow-node-missing' : ''}"${node.outFile ? ` tabindex="0" role="button" data-file="${escapeHtml(node.outFile)}"` : ''}>` +
     `<title>${escapeHtml(label)}</title>${parts.join('')}</g>${back}`
   );
 }

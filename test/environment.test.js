@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
@@ -8,29 +7,24 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from '../src/build/index.js';
 import { launchOptions, loadConfig } from '../src/config.js';
 import { browserLabel, browserReport, environmentProblem, probe } from '../src/doctor.js';
+import { folder, handoff, ran, writeConfig } from './helpers.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const cli = path.join(root, 'bin', 'specsheet.mjs');
-const temp = (name) => fs.mkdtempSync(path.join(os.tmpdir(), `specsheet-${name}-`));
-const writeConfig = (dir, value) => fs.writeFileSync(path.join(dir, 'specsheet.config.json'), JSON.stringify(value));
 
-test('the browser setting accepts chromium, chrome and msedge only', () => {
-  const dir = temp('browser');
-  try {
-    writeConfig(dir, {});
-    assert.equal(loadConfig(dir).browser, 'chromium');
-    assert.deepEqual(launchOptions('chromium'), {});
-    writeConfig(dir, { browser: 'chrome' });
-    assert.deepEqual(launchOptions(loadConfig(dir).browser), { channel: 'chrome' });
-    writeConfig(dir, { browser: 'firefox' });
-    assert.throws(() => loadConfig(dir), /"browser" must be one of chromium, chrome, msedge/);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+test('the browser setting accepts chromium, chrome and msedge only', (t) => {
+  const dir = folder(t);
+  writeConfig(dir, {});
+  assert.equal(loadConfig(dir).browser, 'chromium');
+  assert.deepEqual(launchOptions('chromium'), {});
+  writeConfig(dir, { browser: 'chrome' });
+  assert.deepEqual(launchOptions(loadConfig(dir).browser), { channel: 'chrome' });
+  writeConfig(dir, { browser: 'firefox' });
+  assert.throws(() => loadConfig(dir), /"browser" must be one of chromium, chrome, msedge/);
 });
 
-test('a run records nothing when videos are off, and uses the chosen browser', async () => {
-  const dir = temp('playwright');
+test('a run records nothing when videos are off, and uses the chosen browser', async (t) => {
+  const dir = folder(t);
   const load = async (config, env = {}) => {
     writeConfig(dir, config);
     const before = { ...process.env };
@@ -44,21 +38,17 @@ test('a run records nothing when videos are off, and uses the chosen browser', a
       Object.assign(process.env, before);
     }
   };
-  try {
-    const recorded = await load({});
-    assert.equal(recorded.projects[0].use.video.mode, 'on');
-    assert.equal(recorded.use.channel, undefined);
+  const recorded = await load({});
+  assert.equal(recorded.projects[0].use.video.mode, 'on');
+  assert.equal(recorded.use.channel, undefined);
 
-    const off = await load({ videos: 'none', browser: 'chrome' });
-    assert.equal(off.projects[0].use.video, 'off');
-    assert.equal(off.use.channel, 'chrome');
+  const off = await load({ videos: 'none', browser: 'chrome' });
+  assert.equal(off.projects[0].use.video, 'off');
+  assert.equal(off.use.channel, 'chrome');
 
-    // "specsheet run --videos none" turns recording off for one run.
-    const flag = await load({ videos: 'flow' }, { SPECSHEET_VIDEOS: 'none' });
-    assert.equal(flag.projects[0].use.video, 'off');
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+  // "specsheet run --videos none" turns recording off for one run.
+  const flag = await load({ videos: 'flow' }, { SPECSHEET_VIDEOS: 'none' });
+  assert.equal(flag.projects[0].use.video, 'off');
 });
 
 const NO_BROWSER = "Error: browserType.launch: Executable doesn't exist at /cache/chromium_headless_shell-1254/chrome-headless-shell";
@@ -139,83 +129,57 @@ test('the browser check reports what it found, and always closes the browser', a
 });
 
 test('doctor says what to do for each way the browser can be missing', async () => {
-  const found = (table) => async (name) => table[name] ?? { launches: false, records: false, error: NO_BROWSER };
-  const fine = { launches: true, records: true, error: null };
+  const report = (browser, found, options = {}) => browserReport(browser, { ...options, check: async () => ({ launches: false, records: false, error: null, ...found }) });
 
-  const ready = await browserReport('chromium', { check: found({ chromium: fine }) });
+  const ready = await report('chromium', { launches: true, records: true });
   assert.deepEqual(ready, { lines: ["Browser: Playwright's Chromium starts.", 'Recording: videos can be recorded.'], ready: true });
 
-  // The download is blocked, and Chrome is on the computer without Playwright's recorder.
-  const blocked = await browserReport('chromium', { check: found({ chrome: { launches: true, records: false, error: null } }) });
+  // The download is blocked. The way round it is to use a browser the computer has.
+  const blocked = await report('chromium', { error: NO_BROWSER });
   assert.equal(blocked.ready, false);
-  assert.match(blocked.lines[0], /Playwright's Chromium is not installed\. Install it with "npx playwright install chromium"/);
-  assert.match(blocked.lines[1], /Google Chrome starts and can be used instead: set "browser": "chrome"/);
-  assert.match(blocked.lines[2], /^Recording: videos cannot be recorded/);
+  assert.match(blocked.lines[0], /Playwright's Chromium is not installed\. Install it with "npx playwright install chromium"[\s\S]*"browser" to "chrome" or\s"msedge"/);
 
   // Chrome is chosen, with no recorder: fine when no videos are wanted, not otherwise.
-  const chrome = { chrome: { launches: true, records: false, error: null } };
-  assert.equal((await browserReport('chrome', { check: found(chrome) })).ready, false);
-  const quiet = await browserReport('chrome', { videos: false, check: found(chrome) });
+  const silent = await report('chrome', { launches: true });
+  assert.equal(silent.ready, false);
+  assert.match(silent.lines[1], /^Recording: videos cannot be recorded/);
+  const quiet = await report('chrome', { launches: true }, { videos: false });
   assert.equal(quiet.ready, true);
   assert.match(quiet.lines[1], /not needed: specsheet.config.json sets "videos": "none"/);
 
-  // The chosen browser is not there and nothing else is: the report still says what to do.
-  const nothing = await browserReport('msedge', { check: async () => ({ launches: false, records: false, error: NO_CHANNEL }) });
-  assert.equal(nothing.ready, false);
-  assert.match(nothing.lines.join('\n'), /Microsoft Edge is not installed[\s\S]*No other browser[\s\S]*Install Microsoft Edge, or run "npx playwright install chromium" and remove "browser"/);
+  // The chosen browser is not there: the report still says what to do.
+  assert.match((await report('msedge', { error: NO_CHANNEL })).lines[0], /Microsoft Edge is not installed[\s\S]*set "browser" to one that is: "chrome", "msedge", or "chromium"/);
 
   // Installed, but it cannot start: the reason is shown, and reinstalling is not suggested.
-  const broken = await browserReport('chromium', { check: async () => ({ launches: false, records: false, error: NO_LIBRARIES }) });
-  assert.match(broken.lines[0], /installed but could not start: Host system is missing dependencies/);
-  assert.match(broken.lines[1], /npx playwright install-deps chromium/);
-  assert.doesNotMatch(broken.lines.join('\n'), /npx playwright install chromium"/);
+  const broken = (await report('chromium', { error: NO_LIBRARIES })).lines.join('\n');
+  assert.match(broken, /installed but could not start: Host system is missing dependencies[\s\S]*npx playwright install-deps chromium/);
+  assert.doesNotMatch(broken, /npx playwright install chromium"/);
 });
 
-test('the command line prints its version, and init keeps run output out of git', () => {
+test('the command line prints its version, and init keeps run output out of git', (t) => {
   const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
   // "version" is the form to use through npx, which keeps --version for itself.
   for (const form of ['version', '--version']) {
     assert.equal(spawnSync(process.execPath, [cli, form], { encoding: 'utf8' }).stdout.trim(), version);
   }
 
-  const dir = temp('init');
-  try {
-    const made = spawnSync(process.execPath, [cli, 'init', path.join(dir, 'handoff', 'HELP-1')], { encoding: 'utf8' });
-    assert.equal(made.status, 0, made.stderr);
-    assert.equal(fs.readFileSync(path.join(dir, 'handoff', 'HELP-1', '.gitignore'), 'utf8'), 'out/\n');
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+  const dir = folder(t);
+  const made = spawnSync(process.execPath, [cli, 'init', path.join(dir, 'handoff', 'HELP-1')], { encoding: 'utf8' });
+  assert.equal(made.status, 0, made.stderr);
+  assert.equal(fs.readFileSync(path.join(dir, 'handoff', 'HELP-1', '.gitignore'), 'utf8'), 'out/\n');
 });
 
-test('doctor exits with 1 when the browser is not there', () => {
+test('doctor exits with 1 when the browser is not there', (t) => {
   // An empty folder for Playwright's downloads: its Chromium is absent whatever this computer has.
-  const empty = temp('nobrowsers');
-  try {
-    const result = spawnSync(process.execPath, [cli, 'doctor'], { encoding: 'utf8', env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: empty } });
-    assert.equal(result.status, 1, result.stdout + result.stderr);
-    assert.match(result.stdout, /Browser: Playwright's Chromium is not installed/);
-  } finally {
-    fs.rmSync(empty, { recursive: true, force: true });
-  }
+  const empty = folder(t);
+  const result = spawnSync(process.execPath, [cli, 'doctor'], { encoding: 'utf8', env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: empty } });
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.match(result.stdout, /Browser: Playwright's Chromium is not installed/);
 });
 
-test('a build says so when videos are wanted and the last run recorded none', async () => {
-  const dir = temp('norecording');
-  try {
-    const viewport = { name: 'Desktop', width: 1440, height: 900 };
-    writeConfig(dir, { title: 'No recording', viewports: [viewport], videos: 'flow' });
-    const scenario = {
-      title: 'Page loads', flow: 'Home', declaredStates: {}, notApplicable: {}, covers: [], viewport,
-      status: 'passed', durationMs: 10, error: null, video: null,
-      steps: [{ index: 0, title: 'Given I am on the page', screen: 'home', state: 'ready', status: 'passed', checks: 1, error: null, screenshot: null }],
-    };
-    fs.mkdirSync(path.join(dir, 'out'));
-    fs.writeFileSync(path.join(dir, 'out', 'results.json'), JSON.stringify({ finishedAt: '2026-11-19T12:00:00.000Z', errors: [], scenarios: [scenario] }));
-    const said = [];
-    await build(dir, { png: false, log: (message) => said.push(message) });
-    assert.ok(said.some((message) => /recorded no video/.test(message)), said.join('\n'));
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+test('a build says so when videos are wanted and the last run recorded none', async (t) => {
+  const dir = handoff(t, { videos: 'flow' }, [ran('Page loads', 'Home', [{ title: 'Given I am on the page', screen: 'home', state: 'ready' }])]);
+  const said = [];
+  await build(dir, { png: false, log: (message) => said.push(message) });
+  assert.ok(said.some((message) => /recorded no video/.test(message)), said.join('\n'));
 });

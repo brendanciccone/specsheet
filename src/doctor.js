@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { BROWSERS, launchOptions, webServers } from './config.js';
+import { launchOptions, webServers } from './config.js';
 
 const NAMES = { chromium: "Playwright's Chromium", chrome: 'Google Chrome', msedge: 'Microsoft Edge' };
 
@@ -17,12 +17,12 @@ export function browserMissing(browser) {
     return (
       "Playwright's Chromium is not installed. Install it with \"npx playwright install chromium\".\n" +
       'If that download is blocked, use a browser already on this computer: set "browser" to "chrome" or\n' +
-      '"msedge" in specsheet.config.json. "specsheet doctor" says which are installed.'
+      '"msedge" in specsheet.config.json, and see with "specsheet doctor <folder>" that it starts.'
     );
   }
   return (
     `${browserLabel(browser)} is not installed, and specsheet.config.json sets "browser": "${browser}".\n` +
-    'Install it, or set "browser" to one that is installed. "specsheet doctor" says which are.'
+    'Install it, or set "browser" to one that is: "chrome", "msedge", or "chromium" for the one Playwright downloads.'
   );
 }
 
@@ -124,37 +124,13 @@ export async function probe(browser, { recording = true, launch = launchChromium
  * cannot be recorded.
  */
 export async function browserReport(browser = 'chromium', { videos = true, check = probe } = {}) {
-  const lines = [];
-  const chosen = await check(browser);
-  let working = chosen.launches ? chosen : null;
-  if (chosen.launches) {
-    lines.push(`Browser: ${browserLabel(browser)} starts.`);
-  } else {
-    const absent = NOT_INSTALLED.test(chosen.error ?? '');
-    const [headline, ...more] = browserProblem(browser, chosen.error).split('\n');
-    lines.push(`Browser: ${headline}`);
-    // An absent browser's other lines are general advice. What follows is specific to this computer.
-    if (!absent) lines.push(...more.map((line) => `  ${line}`));
-    let alternatives = 0;
-    for (const other of BROWSERS.filter((name) => name !== browser)) {
-      const result = await check(other);
-      if (!result.launches) continue;
-      working ??= result;
-      alternatives += 1;
-      const how = other === 'chromium' ? 'remove "browser" from' : `set "browser": "${other}" in`;
-      lines.push(`  ${browserLabel(other)} starts and can be used instead: ${how} specsheet.config.json.`);
-    }
-    if (!alternatives) {
-      lines.push('  No other browser Specsheet can use was found.');
-      if (absent && browser !== 'chromium') {
-        lines.push(`  Install ${browserLabel(browser)}, or run "npx playwright install chromium" and remove "browser" from specsheet.config.json.`);
-      }
-    }
-  }
-  if (working?.records) lines.push('Recording: videos can be recorded.');
-  else if (working && videos) lines.push(`Recording: v${RECORDING_MISSING.slice(1)}`);
-  else if (working) lines.push('Recording: not available, and not needed: specsheet.config.json sets "videos": "none".');
-  return { lines, ready: chosen.launches && (chosen.records !== false || !videos) };
+  const found = await check(browser);
+  if (!found.launches) return { lines: [`Browser: ${browserProblem(browser, found.error)}`], ready: false };
+  const lines = [`Browser: ${browserLabel(browser)} starts.`];
+  if (found.records) lines.push('Recording: videos can be recorded.');
+  else if (videos) lines.push(`Recording: v${RECORDING_MISSING.slice(1)}`);
+  else lines.push('Recording: not available, and not needed: specsheet.config.json sets "videos": "none".');
+  return { lines, ready: Boolean(found.records) || !videos };
 }
 
 /**

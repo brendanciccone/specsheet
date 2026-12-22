@@ -33,20 +33,19 @@ Claude runs these for you.
 | `specsheet doctor [folder]` | Says whether this computer has what a run needs: a browser that starts, video recording, and `ffmpeg` for the single walkthrough video |
 | `specsheet version` | Prints the version |
 | `specsheet init <folder>` | Creates a handoff folder with starter files |
-| `specsheet check <folder>` | Counts what the handoff contains. Above 12 scenarios or 8 screens, or 8 requirements before any scenario is written, it recommends splitting the story and says where. It also notes an open question that is not a question, or names nobody to ask or no default, and a step that opens a page by its address after its scenario has started. Never blocks |
+| `specsheet check <folder>` | Counts what the handoff contains. Above 12 scenarios or 8 screens, or 8 requirements before any scenario is written, it recommends splitting the story. It also notes an open question that is not a question, or names nobody to ask or no default, and a step that opens a page by its address after its scenario has started. Never blocks |
 | `specsheet run <folder> [--fast]` | Runs every scenario, then builds the handoff files. `--fast` skips the pauses and captions, for use while fixing findings |
 | `specsheet build <folder>` | Rebuilds the handoff files from the last run, without running anything again |
 
 `run` and `build` take `--videos flow` (one walkthrough per flow, the default),
 `--videos scenario` (one per scenario) or `--videos none`. With `none`, nothing is recorded.
 
-`specsheet run` exits with 0 when every scenario passed, 1 when a step failed, and 2 when
-the run could not start.
+`specsheet run` exits with 0 when every scenario passed, 1 when one failed, and 2 when the
+run could not start.
 
 `specsheet doctor` has its own two: 0 when a run can start as things are, and 1 when it
 cannot, because the chosen browser does not start, or videos are wanted and cannot be
-recorded. It is still 1 when another browser on the computer would work: using that one
-takes a change to `specsheet.config.json`, which doctor names.
+recorded.
 
 ## What a scenario looks like
 
@@ -84,16 +83,16 @@ verified. The full format is in
 Everything lands in `out/` inside the handoff folder. `handoff.html` is the full handoff
 as one page, with the screenshots inside it and up to 15 MB of video, so it can usually
 be sent on its own. Past 15 MB, the remaining videos play from `videos/`, so send that
-folder with the page. Beside it are the same parts as separate files: the user flow, the screenshots, the
+folder with the page. Beside it are separate files: the user flow, the screenshots, the
 videos, a Gherkin feature file per flow, the checklist and the text for a Jira comment.
 `manifest.json` lists every file that goes to the ticket, with its size.
 
 What appears is yours to choose in `specsheet.config.json`. `omit` leaves sections out of
 the page and the comment, and `comment` sets what the ticket gets: the sections it leaves
-out (open questions, the "To be aware of" list and the ticket's own key, unless you say otherwise), whether
-the pictures are marked in place in the text or listed as files, and which files go with
-it. `hide` takes CSS selectors for dev-only overlays that should be in no screenshot or
-video. Each file is described under
+out (the "To be aware of" list and the ticket's own key, unless you say otherwise), and
+which files go with it. Open questions are on the page and in the comment, or in neither: Claude asks you, and
+leaves them out until you say. `hide` takes CSS selectors for dev-only overlays that should
+be in no screenshot or video. Each file is described under
 [out/](../skills/specsheet/reference/files.md#out) in the skill's file reference.
 
 Joining scenarios into one video needs `ffmpeg`. Without it, the program writes one WebM
@@ -103,6 +102,34 @@ seconds or more for a page to open. After installing it, `specsheet build` remak
 videos without running anything again. A full run then looks through each video and
 reports any stretch of three seconds with nothing on screen, or six where nothing
 changes, with the time and the step.
+
+## Designs that do not run yet
+
+For a design in Figma or Paper, Claude builds a working prototype first, with your real
+components, in new files on a branch. In an empty folder it writes every screen from scratch,
+which costs more. Nothing is built when the design already runs: one made in Claude Code, or a
+Claude Design export you can already click through.
+
+## Connections
+
+Connections you added in claude.ai work when Claude Code is signed in with a claude.ai
+account. With Amazon Bedrock, Vertex AI or an API key they are not loaded: add each tool's MCP
+server yourself, as [Claude Code's MCP guide](https://code.claude.com/docs/en/mcp) describes.
+
+## Updating
+
+Refresh the marketplace and update the plugin from a terminal, then restart Claude Code:
+
+```bash
+claude plugin marketplace update specsheet
+```
+
+```bash
+claude plugin update specsheet@specsheet
+```
+
+The next time you ask for a handoff in a project, the skill checks the version of the program
+that project has. If it is older than the skill needs, it says so and updates it on your yes.
 
 ## Behind a firewall
 
@@ -124,14 +151,13 @@ one.
 
 The program never talks to Jira. Claude posts through the Jira connection you already
 have: it shows the comment word for word and the files, waits for your yes every time, and
-posts a comment instead of editing the ticket. Where the connection cannot upload files,
-it posts the text, with a line marking where each picture goes, and you drag the files in. With no Jira connection, paste
-`comment.md` and attach the files yourself.
+posts a comment instead of editing the ticket. The pictures and the video go into the
+comment itself, at the scenarios they show. Where the connection cannot upload files, it
+posts the text, with a line marking where each one goes, and you drag the files in. With
+no Jira connection, paste `comment.md` and attach the files yourself.
 
 ## Known limits
 
-- **Not tried on a real ticket.** Posting through a Jira connection, uploading videos,
-  and placing screenshots inline in a comment are untested.
 - **Only the Claude Code starting point has been run.** The skill covers Claude Design,
   Paper and Figma, but no design from those tools has been through it yet.
 - **Scenario files must use plain quoted strings** for titles, screens, states and

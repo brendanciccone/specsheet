@@ -11,5 +11,6 @@
   "viewports": [{ "name": "Desktop", "width": 1440, "height": 900 }],
   "data": "mock",
   "format": "gherkin",
+  "comment": { "omit": ["findings", "ticketLink"] },
   "videos": "flow"
 }

@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { loadConfig, loadRequirements } from './config.js';
+import { JIRA_COMMENT_LIMIT, loadConfig, loadRequirements } from './config.js';
 import { featureText } from './build/gherkin.js';
 import { openQuestion, plural } from './util.js';
 
@@ -111,27 +111,11 @@ export function readStaticFlows(dir) {
   return [...merged.values()];
 }
 
-/** Where a large story could be divided: by flow, or by the requirements that take the most scenarios. */
-function splitHints(flows, requirements, limits) {
-  const hints = [];
-  const sized = flows.filter((flow) => flow.scenarios.length);
-  if (sized.length > 1) {
-    const list = sized.map((flow) => `"${flow.name}" (${plural(flow.scenarios.length, 'scenario')})`).join(', ');
-    hints.push(`It could be split by flow: ${list}.`);
-  }
-  const perRequirement = requirements
-    .map((item) => ({ id: item.id, count: sized.flatMap((flow) => flow.scenarios).filter((scenario) => scenario.covers.includes(item.id)).length }))
-    .filter((item) => item.count >= 3)
-    .sort((a, b) => b.count - a.count)
-    .slice(0, 3);
-  if (perRequirement.length) {
-    hints.push(`Most scenarios go to: ${perRequirement.map((item) => `${item.id} (${item.count})`).join(', ')}. Each could be a story of its own.`);
-  }
-  if (!sized.length && requirements.length > limits.requirements) {
-    hints.push('Group the requirements by the screen or the goal they belong to, and hand off one group at a time.');
-  }
-  return hints;
-}
+/**
+ * Above these, a split is recommended: a handoff that size is slow to read and its flow is
+ * hard to follow. It only ever recommends. Nothing is blocked.
+ */
+const SPLIT_ABOVE = { scenarios: 12, screens: 8, requirements: 8 };
 
 // More open questions than this is more than a reader will answer.
 const QUESTIONS_AT = 5;
@@ -219,22 +203,20 @@ export function sizeCheck(dir, { screens: screensHint } = {}) {
 
   const warnings = [];
   const notes = [];
-  const limits = config.warnAt;
   const over = [];
-  if (counts.scenarios > limits.scenarios) over.push(plural(counts.scenarios, 'scenario'));
-  if (counts.screens > limits.screens) over.push(plural(counts.screens, 'screen'));
-  if (early && counts.requirements > limits.requirements) over.push(plural(counts.requirements, 'requirement'));
+  if (counts.scenarios > SPLIT_ABOVE.scenarios) over.push(plural(counts.scenarios, 'scenario'));
+  if (counts.screens > SPLIT_ABOVE.screens) over.push(plural(counts.screens, 'screen'));
+  if (early && counts.requirements > SPLIT_ABOVE.requirements) over.push(plural(counts.requirements, 'requirement'));
   if (over.length) {
     warnings.push(
       `This story covers ${over.join(' and ')}. A handoff that size is slow to read and its user flow is hard to follow. ` +
         'Splitting it into smaller stories is recommended. Continue as one, or split?',
     );
-    notes.push(...splitHints(flows, requirements, limits));
   }
-  if (commentChars > config.commentLimit) {
+  if (commentChars > JIRA_COMMENT_LIMIT) {
     notes.push(
       `The ticket text is about ${commentChars.toLocaleString('en-US')} characters, more than the ` +
-        `${config.commentLimit.toLocaleString('en-US')} that fit in one Jira comment. It will be split across comments.`,
+        `${JIRA_COMMENT_LIMIT.toLocaleString('en-US')} that fit in one Jira comment. It will be split across comments.`,
     );
   }
   if (early && counts.requirements === 0) {
@@ -253,7 +235,7 @@ export function sizeCheck(dir, { screens: screensHint } = {}) {
     );
   }
 
-  return { early, counts, commentChars, warnings, notes, limits };
+  return { early, counts, commentChars, warnings, notes };
 }
 
 export function formatSizeCheck(result) {
@@ -275,8 +257,8 @@ export function formatSizeCheck(result) {
   for (const note of result.notes) lines.push(`  Note: ${note}`);
   if (!result.warnings.length) {
     lines.push(
-      `  No warning. A split is recommended above ${result.limits.scenarios} scenarios or ${result.limits.screens} screens` +
-        (result.early ? `, or ${result.limits.requirements} requirements before scenarios are written.` : '.'),
+      `  No warning. A split is recommended above ${SPLIT_ABOVE.scenarios} scenarios or ${SPLIT_ABOVE.screens} screens` +
+        (result.early ? `, or ${SPLIT_ABOVE.requirements} requirements before scenarios are written.` : '.'),
     );
   }
   return lines.join('\n');
